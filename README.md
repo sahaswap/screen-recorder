@@ -167,15 +167,13 @@ favorite made before 2026-11-28 is the old panel: make it again from the new fil
   begins the other (AMZN = AMAZON). JOHN SMITH and JOAN SMITH, WALMART and WALGREENS stay apart. The
   tool's own picking after the export uses the same rule.
 - **Reference codes around a name** (`AMAZON MKTPL*2K4L39RT2`, `Amazon.QXZKWPRTB`, `THE HOME DEPOT
-  #0816`, `ABA123456789-9F3E7A1B...5D2C-AMAZON`): the name comes in without them - after the first
-  word, a word with a digit; a letters-only code straight after a `*`, `#` or `.` (6 or more
-  capitals that read like no word: 5 consonants in a row or hardly any vowels); codes joined to the
-  name with hyphens (a bank routing number such as `ABA123456789`, a long hash); and a first word
-  that is a number code (6+ characters, 3+ digits). A box under the panel shows each one, to change
-  it or press **Keep code**. `Amazon.com`, `WAL-MART`, `7-ELEVEN` and `PAYPAL *JOHNSMITH` stay as
-  they are. A code still on a
-  counterparty name (one typed in, too) is taken off when the case is sent, unless Keep code was
-  pressed for it.
+  #0816`, `ABA123456789-9F3E7A1B...5D2C-AMAZON`): the name comes in without them, with no question -
+  after the first word, a word with a digit; a letters-only code straight after a `*`, `#` or `.`
+  (6 or more capitals that read like no word: 5 consonants in a row or hardly any vowels); codes
+  joined to the name with hyphens (a bank routing number such as `ABA123456789`, a long hash); and a
+  first word that is a number code (6+ characters, 3+ digits). `Amazon.com`, `WAL-MART`, `7-ELEVEN`
+  and `PAYPAL *JOHNSMITH` stay as they are. Change any name in its field if needed. A code still on
+  a counterparty name (one typed in, too) is taken off when the case is sent.
 
 **Copying from ECM:**
 

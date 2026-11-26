@@ -19,9 +19,8 @@
       case as <ECM ID>_AMLTOOL.txt: the open tool takes it in by itself (Module2's watcher) - fills
       Sheet1, makes the case folder, puts the file in it (unzipped), exports it as EN Network and
       fills the counterparties and addresses - with no Ctrl+V.
-    - A counterparty name with a reference code after it ("AMAZON MKTPL*2K4L39RT2") comes in
-      without the code, with a box to change it or keep the code; Copy to tool takes such codes off
-      any name still carrying one, unless it was kept.
+    - A counterparty name with reference codes around it ("AMAZON MKTPL*2K4L39RT2") comes in
+      without them, and a code still on a name is taken off when the case is sent.
   The case is kept for this tab (sessionStorage) until the tab closes, so a reload loses nothing.
   Run on any ECM page while logged in: add ecm-to-tool-bookmarklet.txt as a favorite, or paste
   this into the Console (Ctrl+Shift+J). Uses your existing session; nothing is sent anywhere else.
@@ -29,7 +28,7 @@
 (function () {
   if (document.getElementById('__ecmToTool')) return;
 
-  var VERSION = '2026-11-29b';
+  var VERSION = '2026-11-29c';
   var REQ_BASE = location.origin + '/ECM/Case/Requirements.aspx?caseid=';
   var STAT_BASE = location.origin + '/ECM/Case/Statistics.aspx?caseid=';
   /* Focal Entity info tab; the second address is tried if the first does not answer. */
@@ -792,47 +791,6 @@
   capBox.appendChild(capBtns);
   panel.appendChild(capBox);
 
-  /* Counterparty names that came with a code after them: the code is taken off; here the name
-     can be changed, or the code kept. */
-  var checkBox = document.createElement('div');
-  checkBox.style.cssText = 'display:none;margin:8px 0 0;padding:6px 8px;border-radius:6px;background:#78350f;' + FONT + 'font-size:12px';
-  panel.appendChild(checkBox);
-  function showChecks(list) {
-    checkBox.innerHTML = '';
-    if (!list.length) { checkBox.style.display = 'none'; return; }
-    var title = document.createElement('div');
-    title.textContent = 'Code taken off ' + (list.length > 1 ? 'these counterparty names' : 'this counterparty name') +
-      ' - change it if needed, or keep the code:';
-    title.style.cssText = 'margin:0 0 6px';
-    checkBox.appendChild(title);
-    list.forEach(function (c) {
-      var row = document.createElement('div');
-      row.style.cssText = 'display:grid;grid-template-columns:34px 1fr auto;gap:6px;align-items:center;margin:0 0 4px;' + FONT;
-      var lab = document.createElement('span');
-      lab.textContent = 'CP ' + c.key.charAt(1);
-      lab.title = 'As copied: ' + c.original;
-      lab.style.cssText = 'font-size:12px;color:#fde68a';
-      var box = document.createElement('input');
-      box.style.cssText = boxStyle();
-      box.value = getVal(c.key);
-      box.title = 'As copied: ' + c.original;
-      box.oninput = function () { inputs[c.key].value = box.value; save(); };
-      box.onchange = function () { box.value = tidy(box.value); inputs[c.key].value = box.value; save(); };
-      row.appendChild(lab);
-      row.appendChild(box);
-      row.appendChild(smallBtn('Keep code', function () {
-        inputs[c.key].value = c.original;
-        state.kept = state.kept || {};
-        state.kept[c.key] = c.original;
-        box.value = c.original;
-        save();
-      }));
-      checkBox.appendChild(row);
-    });
-    var done = smallBtn('Done', function () { checkBox.style.display = 'none'; });
-    checkBox.appendChild(done);
-    checkBox.style.display = 'block';
-  }
   [['Counterparty', 'cpname'], ['CP address', 'cpaddr'], ['Customer name', 'name'], ['Address', 'address'],
     ['Other address', 'oaddr'], ['Phone', 'phone'], ['Email', 'email'], ['Country', 'country']].forEach(function (b) {
     capBtns.appendChild(smallBtn(b[0], function () { reassign(b[1]); }));
@@ -1009,7 +967,6 @@
     save();
     lastCapture = null;
     capBox.style.display = 'none';
-    showChecks([]);
     setStatus('Cleared. Press Read case to read the case again.');
   }
 
@@ -1255,7 +1212,7 @@
      already among the counterparties is not added again; an address it already has is not
      added again; another address of it goes to its other addresses. */
   function place(cap) {
-    var lastCp = 0, notes = [], cpOf = {}, dropped = {}, chosen = false, k, checks = [];
+    var lastCp = 0, notes = [], cpOf = {}, dropped = {}, chosen = false, k;
     /* Several rows copied when counterparties are already chosen (Pick from Statistics, or typed):
        the rows give those counterparties their addresses; other names are listed, not added. */
     for (k = 1; k <= CP_COUNT; k++) if (getVal(cpKey(k, 'name'))) chosen = true;
@@ -1298,16 +1255,14 @@
         lastCp = +key.charAt(1);
         if (it.rk) cpOf[it.rk] = lastCp;
         var clean = codeClean(it.v);
-        if (clean !== tidy(it.v)) {               /* a code after the name: taken off, to check below */
+        if (clean !== tidy(it.v)) {               /* codes around the name are taken off */
           setVal(key, clean);
-          checks.push({ key: key, original: tidy(it.v) });
           shownAs = ' as "' + clean + '" (code taken off)';
         }
       }
       cap.placed.push({ key: key, prev: prev });
       notes.push('"' + it.v + '" -> ' + keyName(key) + shownAs + (it.header ? '  (from "' + it.header + '")' : ''));
     });
-    showChecks(checks);
     save();
     /* The same line for many rows is shown once, with how many times. */
     var seen = {}, lines = [];
@@ -1358,7 +1313,6 @@
     lastCapture.placed.slice().reverse().forEach(function (p) { inputs[p.key].value = p.prev; });
     lastCapture.placed = [];
     save();
-    showChecks([]);
     if (!silent) {
       capText.textContent = 'Undone.';
       setStatus('The last copy was taken back out.');
@@ -1472,7 +1426,7 @@
       rows.push({ g: r.alert || '(no rule)', key: m.key, name: m.name, raw: tidy(r.name), v: r.value });
       keyTot[m.key] = (keyTot[m.key] || 0) + r.value;
     });
-    var grp = groupKeys(keyTot), groups = {}, totals = {}, names = {}, spelled = {}, bySpelling = {};
+    var grp = groupKeys(keyTot), groups = {}, totals = {}, names = {}, bySpelling = {};
     rows.forEach(function (r) {
       var k = grp[r.key];
       groups[r.g] = groups[r.g] || {};
@@ -1480,7 +1434,6 @@
       totals[k] = (totals[k] || 0) + r.v;
       bySpelling[k] = bySpelling[k] || {};
       bySpelling[k][r.name] = (bySpelling[k][r.name] || 0) + r.v;
-      if (!spelled[k] || r.v > spelled[k].v) spelled[k] = { s: r.raw, v: r.v };   /* its biggest row, as ECM wrote it */
     });
     Object.keys(bySpelling).forEach(function (k) {
       names[k] = Object.keys(bySpelling[k]).sort(function (a, b) { return bySpelling[k][b] - bySpelling[k][a]; })[0];
@@ -1518,9 +1471,6 @@
     }
     picked.forEach(function (k, i) { setVal(cpKey(i + 1, 'name'), names[k]); });
     save();
-    var plain = function (s) { return String(s).toUpperCase().replace(/[^A-Z0-9]/g, ''); };
-    showChecks(picked.map(function (k, i) { return { key: cpKey(i + 1, 'name'), original: spelled[k].s }; })
-      .filter(function (c, i) { return plain(c.original) !== plain(names[picked[i]]); }));
     lastCapture = { items: [], placed: placed };
     var others = Object.keys(totals).filter(function (k) { return picked.indexOf(k) < 0; })
       .sort(function (a, b) { return totals[b] - totals[a]; });
@@ -1534,14 +1484,14 @@
   }
 
   /* ---- The case on one line, as the tool takes it: every field, the transaction file's name when
-     there is one; a code still on a counterparty name is taken off first (unless kept). */
+     there is one; a code still on a counterparty name is taken off first. */
   function buildPayload(auto) {
     var cleaned = [], n, key, v, c;
     for (n = 1; n <= CP_COUNT; n++) {
       key = cpKey(n, 'name');
       v = tidy(getVal(key));
       c = codeClean(v);
-      if (v && c !== v && !(state.kept && state.kept[key] === v)) { setVal(key, c); cleaned.push('"' + v + '" -> "' + c + '"'); }
+      if (v && c !== v) { setVal(key, c); cleaned.push('"' + v + '" -> "' + c + '"'); }
     }
     if (cleaned.length) save();
     var pairs = allKeys().map(function (k) { return k + '=' + tidy(getVal(k), kindOfKey(k)); });
