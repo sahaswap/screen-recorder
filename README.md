@@ -143,10 +143,16 @@ must share one (the same VDI session, or both on the laptop).
 
 ## 5. ecm-page-map.js - where everything is on a case's pages
 
-Run on an ECM case page (favorite from `ecm-page-map-bookmarklet.txt`). It opens each case page
-in a hidden frame - Requirements, Customer Info, Focal Entity, Statistics, Research, Entity
-Relations and any other case page linked from the current one - and lists every labelled field
-(label, element id, kind of box, length) and every table (heading, column headers, rows, and per
-column the kind of values and how many are filled), with the tabs and export buttons. For
-Requirements it also lists every tab's fields. Values are never shown; runs of 5 or more digits
-show as #. Its report decides what ECM to Tool should pick up next.
+Run on an ECM case page (favorite from `ecm-page-map-bookmarklet.txt`) and pick:
+
+- **This page** - maps the page you are on, as it is on screen. Open the page first (for example
+  the Statistics page with its grid showing), then run it.
+- **All case pages** - opens Requirements, Customer Info, Statistics, Research and Entity
+  Relations (and any other case page linked from the current one) one after another in a hidden
+  frame. A page still loading after 90 seconds is mapped as far as it had got.
+
+For each page it lists every labelled field (label, element id, kind of box, kind and length of
+value), every table or grid (heading, column headers, rows, and per column the kinds of values and
+how many are filled), the tabs and the export buttons. Hidden menus and pop-ups come last, marked
+"(hidden)". Values are never shown; runs of 5 or more digits show as #. Wait for "Done." before
+copying the report. Its report decides what ECM to Tool should pick up next.
