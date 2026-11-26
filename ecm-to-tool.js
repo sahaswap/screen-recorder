@@ -29,7 +29,7 @@
 (function () {
   if (document.getElementById('__ecmToTool')) return;
 
-  var VERSION = '2026-11-28';
+  var VERSION = '2026-11-28b';
   var REQ_BASE = location.origin + '/ECM/Case/Requirements.aspx?caseid=';
   var STAT_BASE = location.origin + '/ECM/Case/Statistics.aspx?caseid=';
   /* Focal Entity info tab; the second address is tried if the first does not answer. */
@@ -236,6 +236,10 @@
     if (!form) return { why: 'the Export button is not in a form' };
     var action = new URL(form.getAttribute('action') || d.location.href, d.location.href).href;
     var post = await fetch(action, { method: 'POST', credentials: 'same-origin', body: formBody(form, btn) });
+    return fileFrom(post);
+  }
+  /* What a form post answered: { blob, disp, type } for a file, else { why }. */
+  async function fileFrom(post) {
     if (isLogin(post.url)) throw new Error('LOGIN');
     var type = post.headers.get('content-type') || '';
     var disp = post.headers.get('content-disposition') || '';
@@ -244,6 +248,43 @@
     var blob = await post.blob();
     if (!/attachment/i.test(disp) && /^\s*<(!doctype|html)/i.test(await blob.slice(0, 200).text())) return { why: 'ECM answered with a page, not a file' };
     return { blob: blob, disp: disp, type: type };
+  }
+  /* The real button clicked on the page out of sight, so its own script runs first (some pages
+     fill in what the form sends on the click); the form it then sends - a submit, or
+     form.submit() - is caught and sent from here instead, so the file can be named and its end
+     known. Returns { blob, disp, type }, or { why } - with clicked when no form was sent, the
+     click then going on by itself. */
+  async function clickAndCatch(d, btnEl) {
+    var w = d.defaultView, proto = w.HTMLFormElement.prototype, origSubmit = proto.submit, caught = null, waited;
+    function grab(form, submitter) {
+      if (caught) return;
+      var pairs = [], add = function (v, k) { if (typeof v === 'string') pairs.push([k, v]); };
+      try { new w.FormData(form, submitter || undefined).forEach(add); } catch (x) {
+        new w.FormData(form).forEach(add);
+        if (submitter && submitter.name) pairs.push([submitter.name, submitter.value || '']);
+      }
+      caught = { form: form, pairs: pairs };
+    }
+    function onSubmit(e) { if (e.defaultPrevented) return; e.preventDefault(); grab(e.target, e.submitter); }
+    d.addEventListener('submit', onSubmit);
+    proto.submit = function () { grab(this, null); };
+    try {
+      btnEl.click();
+      for (waited = 0; waited < 3000 && !caught; waited += 100) await sleep(100);
+    } finally {
+      d.removeEventListener('submit', onSubmit);
+      proto.submit = origSubmit;
+    }
+    if (!caught) return { why: 'the Export button sent no form', clicked: true };
+    var form = caught.form, body;
+    var action = new URL(form.getAttribute('action') || d.location.href, d.location.href).href;
+    if (/multipart/i.test(form.getAttribute('enctype') || '')) {
+      body = new FormData();
+      caught.pairs.forEach(function (kv) { body.append(kv[0], kv[1]); });
+    } else {
+      body = new URLSearchParams(caught.pairs);
+    }
+    return fileFrom(await fetch(action, { method: 'POST', credentials: 'same-origin', body: body }));
   }
   /* Tried as soon as the button exists; again once the whole page has loaded; last of all the
      real button is clicked (that file keeps ECM's own name). Returns { blob, disp, type } or
@@ -256,12 +297,14 @@
       await waitComplete(d);
       var again = await postExport(d, btnEl);
       if (again.blob) return again;
-      /* The real button, on the page out of sight. The page stays 3 minutes, so a slow export
-         is not cut off when this returns. */
+      var caught = await clickAndCatch(d, btnEl);
+      if (caught.blob) return caught;
+      /* Last of all the plain click, the page left to download the file itself (it keeps ECM's
+         own name). The page stays 3 minutes, so a slow export is not cut off when this returns. */
       if (d.defaultView && d.defaultView.frameElement) d.defaultView.frameElement.__keepMs = 180000;
-      btnEl.click();
+      if (!caught.clicked) btnEl.click();
       await sleep(CLICK_WAIT_MS);
-      return { result: 'OK (clicked Export, file keeps its original name)', why: again.why || file.why };
+      return { result: 'OK (clicked Export, file keeps its original name)', why: caught.why || again.why || file.why };
     });
   }
 
@@ -1056,7 +1099,7 @@
   }
   function sameName(a, b) { var x = merchantOf(a).key; return !!x && x === merchantOf(b).key; }
   /* A letters-only reference code: 6 or more capitals with 5 consonants in a row, or hardly any
-     vowels ("CZNNFWBGO", "HMKNMMCRE") - not a word or name like "JOHNSMITH" or "COFFEE". */
+     vowels ("QXZKWPRTB", "HMKNMMCRE") - not a word or name like "JOHNSMITH" or "COFFEE". */
   function looksCode(w) {
     if (w.length < 6 || !/^[A-Z]+$/.test(w)) return false;
     var vowels = 0, streak = 0, most = 0;
@@ -1065,24 +1108,39 @@
     }
     return most >= 5 || vowels <= 0.15 * w.length;
   }
-  /* A counterparty name without the reference code after it: after the first word, a word with a
-     digit goes, and so does a letters-only code after * or #; a code after a dot goes too.
-     "AMAZON MKTPL*2K4L39RT2" -> "AMAZON MKTPL", "Amazon.CZNNFWBGO" -> "Amazon",
-     "AMZN Mktp US*CZNNFWBGO" -> "AMZN Mktp US", "THE HOME DEPOT #0816" -> "THE HOME DEPOT",
-     "7-ELEVEN 39484" -> "7-ELEVEN"; "Amazon.com" and "PAYPAL *JOHNSMITH" stay. The name as it is
-     when it has no such code. */
+  /* A number code rather than a name: 6 or more characters with 3 or more digits (ABA123456789,
+     a bank's routing number) - not 7-ELEVEN or 1ST. */
+  function digitCode(w) { return w.length >= 6 && (w.match(/\d/g) || []).length >= 3; }
+  /* A counterparty name without the codes around it: after the first word, a word with a digit
+     goes, and so does a letters-only code after * or #; a code after a dot goes too, and codes
+     joined to the name with hyphens; a first word that is a number code goes as well.
+     "AMAZON MKTPL*2K4L39RT2" -> "AMAZON MKTPL", "Amazon.QXZKWPRTB" -> "Amazon",
+     "ABA123456789-9F3E7A1B...5D2C-AMAZON" -> "AMAZON", "THE HOME DEPOT #0816" -> "THE HOME DEPOT",
+     "7-ELEVEN 39484" -> "7-ELEVEN"; "Amazon.com", "WAL-MART" and "PAYPAL *JOHNSMITH" stay. The
+     name as it is when it has no such code. */
   function codeClean(name) {
-    var v = tidy(name), rx = /([*#]?)\s*([^\s*#]+)/g, m, out = [], cut = false, i = 0, w, p, tail;
+    var v = tidy(name), rx = /([*#]?)\s*([^\s*#]+)/g, m, out = [], cut = false, w, p, tail, parts, kept, first;
     while ((m = rx.exec(v))) {
       w = m[2];
+      first = !out.length;                       /* nothing kept yet */
       p = w.lastIndexOf('.');
       if (p > 0 && p < w.length - 1) {
         tail = w.slice(p + 1);
         if ((/\d/.test(tail) && tail.length >= 3) || looksCode(tail)) { w = w.slice(0, p); cut = true; }
       }
-      if (i > 0 && (/\d/.test(w) || (m[1] && looksCode(w)))) cut = true;
+      if (w.indexOf('-') >= 0) {
+        parts = w.split('-').filter(Boolean);
+        kept = [];
+        parts.forEach(function (pt) {
+          if (first && !kept.length) { if (!digitCode(pt)) kept.push(pt); }
+          else if (!((/\d/.test(pt) && pt.length >= 3) || looksCode(pt))) kept.push(pt);
+        });
+        if (kept.length !== parts.length) cut = true;
+        w = kept.join('-');
+        if (!w) continue;
+      }
+      if (first ? digitCode(w) : (/\d/.test(w) || (m[1] && looksCode(w)))) cut = true;
       else out.push(w);
-      i++;
     }
     if (!cut) return v;
     return out.join(' ').replace(/[\s\-.,:;\/]+$/, '') || v;

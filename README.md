@@ -139,8 +139,10 @@ favorite made before 2026-11-28 is the old panel: make it again from the new fil
      Nothing after 15 seconds? **Copy to tool (Ctrl+V)** copies the same case for the tool's
      Ctrl+V.
    - When ECM does not hand the file over directly, Import clicks Export Transactions on the page
-     out of sight and leaves that page open 3 minutes, so a slow export still finishes; that file
-     keeps ECM's own name and the tool takes the newest download. The status line says which way
+     out of sight, lets the page's own script run, and catches the form the click sends - so the
+     file is still saved under the case's name. If that gets no file either, the click goes on by
+     itself and the page stays open 3 minutes, so a slow export still finishes; that file keeps
+     ECM's own name and the tool takes the newest download. The status line says which way
      it went. **Save again** (beside the file's name) saves the file again, for when the browser
      blocked the download; **Leave out** drops the file from the case.
 
@@ -150,17 +152,20 @@ favorite made before 2026-11-28 is the old panel: make it again from the new fil
   report's counterparty summary by the tool's sampling rule: the top counterparty of each Alert
   Information group by debit + credit value, at most 5, topped up to 3.
 - **Spellings of one name are one counterparty** - `AMAZON.COM*MK1234`, `AMZN Mktp US*RT4X9`,
-  `AMAZ`, `AMAZO`, `AMZON`, `Amazon.CZNNFWBGO`, `AMAZON MKTPL` - for every name, not just Amazon:
+  `AMAZ`, `AMAZO`, `AMZON`, `Amazon.QXZKWPRTB`, `AMAZON MKTPL` - for every name, not just Amazon:
   their amounts are added, the name used is the spelling with the most, and the list says what
   else it was written as ("also as ..."). Two names are spellings of one when they start with the
   same letter and the shorter (4 or more letters) begins the longer, or, vowels left out, one
   begins the other (AMZN = AMAZON). JOHN SMITH and JOAN SMITH, WALMART and WALGREENS stay apart. The
   tool's own picking after the export uses the same rule.
-- **Reference codes after a name** (`AMAZON MKTPL*2K4L39RT2`, `Amazon.CZNNFWBGO`, `THE HOME DEPOT
-  #0816`): the name comes in without the code - after the first word, a word with a digit, and a
-  letters-only code straight after a `*`, `#` or `.` (6 or more capitals that read like no word: 5
-  consonants in a row or hardly any vowels) - and a box under the panel shows it, to change it or
-  press **Keep code**. `Amazon.com` and `PAYPAL *JOHNSMITH` stay as they are. A code still on a
+- **Reference codes around a name** (`AMAZON MKTPL*2K4L39RT2`, `Amazon.QXZKWPRTB`, `THE HOME DEPOT
+  #0816`, `ABA123456789-9F3E7A1B...5D2C-AMAZON`): the name comes in without them - after the first
+  word, a word with a digit; a letters-only code straight after a `*`, `#` or `.` (6 or more
+  capitals that read like no word: 5 consonants in a row or hardly any vowels); codes joined to the
+  name with hyphens (a bank routing number such as `ABA123456789`, a long hash); and a first word
+  that is a number code (6+ characters, 3+ digits). A box under the panel shows each one, to change
+  it or press **Keep code**. `Amazon.com`, `WAL-MART`, `7-ELEVEN` and `PAYPAL *JOHNSMITH` stay as
+  they are. A code still on a
   counterparty name (one typed in, too) is taken off when the case is sent, unless Keep code was
   pressed for it.
 
