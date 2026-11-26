@@ -116,13 +116,39 @@ it and press **Read**. Drag it by its title.
 
 - **Read** fills ECM Case, Velocity Alert ID, Customer Name, Customer Address, Country and
   Program (description and name), with the same readers as `ecm-export.js`.
+- **Full case** does Read, then saves the case's transaction file (Export Transactions on the
+  Statistics page, as in `ecm-export.js`) to Downloads as `<ECM ID>_<Velocity Alert ID>_<file name>`,
+  and copies the case with that file's name (a line under the ID shows it; **Leave out** drops it).
+  The tool's Ctrl+V then fills Sheet1, makes the case folder (`<Desktop>\<ECM>\Transaction Files`
+  and `\Pivot`), puts the file in Transaction Files (unzipped when it is a .zip), runs **Export Trx
+  File** (pick the export type as usual) and afterwards fills from the exported transactions: the
+  counterparties, if none are on Sheet1 yet, by the tool's counterparty sampling rule, each one's
+  most frequent address in T and its other addresses in X:Z, and the customer's other addresses
+  (X14:Z14). It ends with a summary of what it did. Needs Module2 from the beta-3.6-modules repo
+  (2026-11-27 or later). If the browser refuses to copy at the end of the run (it copies only
+  straight after a click), **Copy to tool** turns yellow: click it.
+- **Pick from Statistics** fills CP 1-5 from the Statistics report's counterparty summary by the
+  same sampling rule (the top counterparty of each Alert Information group by debit + credit
+  value, at most 5, topped up to 3, names that differ only in reference codes counted as one).
 - **Copy and it is taken in:** while the panel is open, anything copied (Ctrl+C) on the ECM page
   goes into its field, picked from the column header or field label it was copied from:
   Beneficiary / Originator / Counterparty columns become counterparties 1-5 (and their address
   columns their addresses), phone and email fields go to Phone and Email, an address to Customer
-  Address or Other address 1-3. Amounts, dates, counts and IDs are left out. A column of names
-  fills the next free counterparties. Each copy shows where it went, with buttons to move it to
-  another field or undo it.
+  Address or Other address 1-3. Amounts, dates, counts, IDs, alert and transaction-code columns,
+  first / last / middle names, party types and Party Name / Address 1-3 are left out. A column of
+  names fills the next free counterparties. Each copy shows where it went, with buttons to move it
+  to another field or undo it.
+- **Rows of transactions** (the Statistics page's View Velocity Alerted Transaction Details, or any
+  table with Beneficiary and Originator columns): in each row one side is the customer - the side
+  with the customer's name, else by Dr Cr (DR: the Originator, CR: the Beneficiary). The other side
+  is the counterparty: its name and address (with its country) go to a counterparty; a name already
+  there is not added again, and another address of it goes to that counterparty's **other**
+  addresses (Sheet1 X:Z on its row). The customer's side gives the customer's other addresses when
+  they differ from Customer Address. Addresses that are only a country, or the same as one already
+  there (case, punctuation, the country at the end, a missing zip ignored), are left out. Up to 500
+  rows can be copied at once. When counterparties are already chosen (Pick from Statistics, or
+  typed), a copy of several rows only gives those counterparties their addresses - other names are
+  listed, not added (copy a row alone to add its counterparty).
 - **Statistics** opens the case's Statistics page over the current one, to copy counterparties
   from without leaving the page.
 - **Cleaning:** every value loses stray and non-breaking spaces, invisible characters and stray

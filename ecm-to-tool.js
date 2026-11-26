@@ -13,6 +13,11 @@
     - "Copy to tool": in Excel click any cell in the tool (don't double-click into one) and press
       Ctrl+V - the tool's Ctrl+V (Module2 OsddPaste) fills Sheet1. "Copy" beside a field copies
       just that field, which needs nothing in the tool.
+    - "Full case": reads the case, saves its transaction file (Export Transactions on the
+      Statistics page) to Downloads as <ECM ID>_<Velocity Alert ID>_<file name> and copies the
+      case with that file's name. The tool's Ctrl+V then also makes the case folder, puts the file
+      in it (unzipped), runs Export Trx File and fills the counterparties and addresses from the
+      exported transactions.
   The case is kept for this tab (sessionStorage) until the tab closes, so a reload loses nothing.
   Run on any ECM page while logged in: add ecm-to-tool-bookmarklet.txt as a favorite, or paste
   this into the Console (Ctrl+Shift+J). Uses your existing session; nothing is sent anywhere else.
@@ -20,7 +25,7 @@
 (function () {
   if (document.getElementById('__ecmToTool')) return;
 
-  var VERSION = '2026-11-26c';
+  var VERSION = '2026-11-27';
   var REQ_BASE = location.origin + '/ECM/Case/Requirements.aspx?caseid=';
   var STAT_BASE = location.origin + '/ECM/Case/Statistics.aspx?caseid=';
   /* Focal Entity info tab; the second address is tried if the first does not answer. */
@@ -28,7 +33,7 @@
   /* Off-screen but rendered: page text is only readable from a frame that is not hidden. */
   var FRAME_CSS = 'position:fixed;left:-10000px;top:0;width:1200px;height:800px;border:0;opacity:0;pointer-events:none';
   var POLL_MS = 200;
-  var PAGE_TIMEOUT_MS = 60000;
+  var PAGE_TIMEOUT_MS = 90000;   /* a Statistics report can take a while */
   /* What the tool's Ctrl+V looks for: this mark first, then key=value pairs split by SEP. */
   var MARK = 'AMLTOOL1';
   var SEP = '¦';
@@ -39,6 +44,10 @@
   var CP_COUNT = 5;
   /* The fields ECM gives (Read refreshes these); the rest come from what is copied or typed. */
   var READ_KEYS = ['alert', 'name', 'address', 'country', 'progdesc', 'progname'];
+  /* The Statistics page's Export Transactions button, and how long a click on it is given for
+     the download to start when the export cannot be requested directly. */
+  var BUTTON_ID = 'btnExportStatsTransactions';
+  var CLICK_WAIT_MS = 10000;
 
   /* ---- Reading ECM: the same readers as ecm-export.js, which work on ECM as it is. */
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -165,6 +174,87 @@
 
   async function waitComplete(d) {
     for (var waited = 0; d.readyState !== 'complete' && waited < PAGE_TIMEOUT_MS; waited += POLL_MS) await sleep(POLL_MS);
+  }
+
+  /* ---- The transaction file, exported the way ecm-export.js does it: the form post the
+     Export Transactions button sends, made from the page in a hidden frame, so the file can be
+     saved under the case's name. */
+  function formBody(form, btn) {
+    var p = new URLSearchParams();
+    Array.prototype.forEach.call(form.elements, function (el) {
+      if (!el.name || el.disabled) return;
+      var ty = (el.type || '').toLowerCase();
+      if (/^(submit|button|image|reset|file)$/.test(ty)) return;
+      if ((ty === 'checkbox' || ty === 'radio') && !el.checked) return;
+      if (el.tagName === 'SELECT') {
+        Array.prototype.forEach.call(el.options, function (o) { if (o.selected) p.append(el.name, o.value); });
+        return;
+      }
+      p.append(el.name, el.value);
+    });
+    if (btn.name) {
+      p.append(btn.name, btn.value || '');
+    } else {
+      var m = /__doPostBack\('([^']*)'/.exec(btn.getAttribute('onclick') || '');
+      if (m) p.set('__EVENTTARGET', m[1]);
+    }
+    if (/multipart/i.test(form.getAttribute('enctype') || '')) {
+      var fd = new FormData();
+      p.forEach(function (v, k) { fd.append(k, v); });
+      return fd;
+    }
+    return p;
+  }
+  function fileName(disposition, type, id) {
+    var name = '';
+    var m = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+    if (m) name = decodeURIComponent(m[1]);
+    else if ((m = /filename="?([^";]+)"?/i.exec(disposition))) name = m[1];
+    if (!name) {
+      var ext = /zip/i.test(type) ? 'zip' : /sheet|excel/i.test(type) ? 'xlsx' : /csv/i.test(type) ? 'csv' : 'dat';
+      name = 'Transactions.' + ext;
+    }
+    name = name.replace(/[\\\/:*?"<>|\r\n\t]+/g, ' ').trim();
+    return name.indexOf(id) >= 0 ? name : id + '_' + name;
+  }
+  function saveBlob(blob, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+  }
+  /* Returns { blob, disp, type } or null when the server sent no file. */
+  async function postExport(d, btn) {
+    var form = btn.form || btn.closest('form');
+    if (!form) return null;
+    var action = new URL(form.getAttribute('action') || d.location.href, d.location.href).href;
+    var post = await fetch(action, { method: 'POST', credentials: 'same-origin', body: formBody(form, btn) });
+    if (isLogin(post.url)) throw new Error('LOGIN');
+    var type = post.headers.get('content-type') || '';
+    var disp = post.headers.get('content-disposition') || '';
+    if (!post.ok || (!/attachment/i.test(disp) && /text\/html/i.test(type))) return null;
+    var blob = await post.blob();
+    if (!/attachment/i.test(disp) && /^\s*<(!doctype|html)/i.test(await blob.slice(0, 200).text())) return null;
+    return { blob: blob, disp: disp, type: type };
+  }
+  /* Tried as soon as the button exists; again once the whole page has loaded; last of all the
+     real button is clicked (that file keeps ECM's own name). Returns { blob, disp, type } or
+     { result: text }. */
+  function getExport(id) {
+    return withFrame(STAT_BASE + id, function (d) { return d.getElementById(BUTTON_ID); }, async function (d, btnEl) {
+      if (!d) return { result: btnEl === 'page did not finish loading' ? 'no Export button on the Statistics page' : btnEl };
+      var file = await postExport(d, btnEl);
+      if (file) return file;
+      await waitComplete(d);
+      file = await postExport(d, btnEl);
+      if (file) return file;
+      btnEl.click();
+      await sleep(CLICK_WAIT_MS);
+      return { result: 'OK (clicked Export, file keeps its original name)' };
+    });
   }
 
   /* The Requirements page as the server sends it, fetched once per alert: the details and the
@@ -350,16 +440,21 @@
   /* kind: cpname, cpaddr, name, address, phone, email, country, skip (an amount, date, id...)
      or unknown (no telling - the user says). */
   function kindOf(v, header, onStats) {
-    var h = (header || '').toLowerCase();
+    var h = (header || '').toLowerCase().replace(/\d+/g, ' ');   /* "Party Name1" -> "party name" */
     var cp = /counterpart|beneficiar|originator|payee|payer|remitter|sender|receiver|recipient|merchant|creditor|debtor/.test(h);
     if (/e-?mail/.test(h) || EMAIL_RX.test(v)) return 'email';
     if (/phone|mobile|\btel\b|telephone|contact (no|number)/.test(h)) return 'phone';
-    if (/address|street|city|zip|postal/.test(h)) return cp ? 'cpaddr' : 'address';
+    /* Parts of a name, corporation-or-individual and the extra parties of a transaction (Party
+       Type / Name / Address 1-3): copied with a row, none of them is a name or address to add. */
+    if (/\b(first|last|middle|given|sur)\s*name\b|corporation|individual|\bparty\b/.test(h)) return 'skip';
+    /* Whole words: "Velocity" holds "city". */
+    if (/address|street|\bcity\b|\bzip\b|postal/.test(h)) return cp ? 'cpaddr' : 'address';
+    /* A counterparty's country joins its address (takeIn); the customer's is the Country field. */
+    if (/country/.test(h)) return cp ? 'cpcountry' : 'country';
     /* Whole words: "count" must not catch "Counterparty". */
-    if (/\b(amount|amt|total|sum|count|date|time|id|number|no|ref|reference|status|type|currency|balance|rule|score)\b|%/.test(h)) return 'skip';
+    if (/\b(amount|amt|total|sum|count|date|time|id|number|no|ref|reference|status|type|currency|balance|rule|score|alert|alerted|information|description|code|dr|cr|debit|credit)\b|%/.test(h)) return 'skip';
     if (cp) return 'cpname';
     if (/customer|account name|client|focal/.test(h) && /name/.test(h)) return 'name';
-    if (/country/.test(h)) return 'country';
     if (looksAmount(v) || looksDate(v) || looksCount(v) || looksId(v)) return 'skip';
     if (looksPhone(v)) return 'phone';
     if (looksAddress(v)) return onStats ? 'cpaddr' : 'address';
@@ -367,14 +462,52 @@
   }
 
   /* ---- Where a copied value came from: its column's header or its field's label */
-  function columnHeader(cell) {
-    var row = cell.parentElement, table = cell.closest('table'), col = 0, c, headRow = null, pos = 0, h;
-    if (!row || !table) return '';
-    for (c = row.firstElementChild; c && c !== cell; c = c.nextElementSibling) col += c.colSpan || 1;
-    return headerAt(table, row, col);
+  /* A table's cells on a grid, so a cell under a merged one (rowspan, as report tables group
+     rows) keeps its true column: grid[r][c] is the cell covering row r, column c. */
+  function tableGrid(table) {
+    var grid = [], r, c, i, j, col, cell, rs, cs, tr;
+    for (r = 0; r < table.rows.length; r++) {
+      tr = table.rows[r];
+      grid[r] = grid[r] || [];
+      col = 0;
+      for (c = 0; c < tr.cells.length; c++) {
+        cell = tr.cells[c];
+        while (grid[r][col]) col++;
+        rs = Math.max(1, cell.rowSpan || 1);
+        cs = Math.max(1, cell.colSpan || 1);
+        for (i = 0; i < rs && r + i < table.rows.length; i++) {
+          grid[r + i] = grid[r + i] || [];
+          for (j = 0; j < cs; j++) grid[r + i][col + j] = cell;
+        }
+        col += cs;
+      }
+    }
+    return grid;
   }
-  function headerAt(table, row, col) {
-    var headRow = null, pos = 0, h, t, i, tables, host, k, found = null;
+  function colOf(grid, r, cell) {
+    var row = grid[r] || [], c;
+    for (c = 0; c < row.length; c++) if (row[c] === cell) return c;
+    return -1;
+  }
+  /* The header text over grid column col, from the header row headerRowFor found. */
+  function headerText(table, grid, headRow, col) {
+    var pos = 0, h, hr;
+    if (!headRow) return '';
+    if (headRow.closest('table') === table) {
+      hr = grid[headRow.rowIndex] || [];
+      return hr[col] ? clean(hr[col].textContent) : '';
+    }
+    for (h = headRow.firstElementChild; h; h = h.nextElementSibling) {
+      if (col >= pos && col < pos + (h.colSpan || 1)) return clean(h.textContent);
+      pos += h.colSpan || 1;
+    }
+    return '';
+  }
+  function headerAt(table, row, col) { return headerText(table, tableGrid(table), headerRowFor(table, row), col); }
+  /* A table's header row: its <thead>, a first row of <th>, a fixed-header grid's header table,
+     or a report's first row of words. */
+  function headerRowFor(table, row) {
+    var headRow = null, t, i, tables, host, k, found = null;
     if (table.tHead && table.tHead.rows.length) headRow = table.tHead.rows[table.tHead.rows.length - 1];
     if (!headRow && table.rows.length && table.rows[0] !== row && table.rows[0].querySelector('th')) headRow = table.rows[0];
     if (!headRow) {
@@ -404,12 +537,7 @@
         if (filled >= 2) { if (wordy && table.rows[i] !== row) headRow = table.rows[i]; break; }
       }
     }
-    if (!headRow) return '';
-    for (h = headRow.firstElementChild; h; h = h.nextElementSibling) {
-      if (col >= pos && col < pos + (h.colSpan || 1)) return clean(h.textContent);
-      pos += h.colSpan || 1;
-    }
-    return '';
+    return headRow;
   }
   function rowWidth(r) {
     var w = 0;
@@ -438,17 +566,30 @@
   function cpKey(n, part) { return 'c' + n + part; }
   function allKeys() {
     var keys = CASE_FIELDS.concat(CUST_FIELDS).map(function (f) { return f[0]; });
-    for (var n = 1; n <= CP_COUNT; n++) keys.push(cpKey(n, 'name'), cpKey(n, 'addr'));
+    for (var n = 1; n <= CP_COUNT; n++) keys.push(cpKey(n, 'name'), cpKey(n, 'addr'), cpKey(n, 'oa1'), cpKey(n, 'oa2'), cpKey(n, 'oa3'));
     return keys;
   }
   function save() {
     allKeys().forEach(function (k) { state.v[k] = inputs[k].value; });
     try { sessionStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* storage blocked */ }
+    refreshRows();
   }
   function load() {
     try { var s = JSON.parse(sessionStorage.getItem(STORE) || 'null'); return s && s.v ? s : null; } catch (e) { return null; }
   }
-  function show() { allKeys().forEach(function (k) { inputs[k].value = state.v[k] || ''; }); }
+  function show() { allKeys().forEach(function (k) { inputs[k].value = state.v[k] || ''; }); refreshRows(); }
+  /* A counterparty's other addresses show only when it has some; the transaction file's line
+     only after Full case. */
+  var oaRows = {}, trxLine = null, trxText = null;
+  function refreshRows() {
+    for (var n = 1; n <= CP_COUNT; n++) {
+      if (oaRows[n]) oaRows[n].style.display = [1, 2, 3].some(function (m) { return inputs[cpKey(n, 'oa' + m)].value; }) ? 'grid' : 'none';
+    }
+    if (trxLine) {
+      trxLine.style.display = state.trx != null ? 'flex' : 'none';
+      trxText.textContent = state.trx != null ? 'Transaction file: ' + (state.trx || '(ECM\'s own name - the newest download)') : '';
+    }
+  }
   function setVal(key, v) { inputs[key].value = tidy(v, kindOfKey(key)); }
   function getVal(key) { return inputs[key].value; }
 
@@ -504,28 +645,46 @@
     row.appendChild(lab);
     row.appendChild(box);
     row.appendChild(smallBtn('Copy', function () {
-      copyText(tidy(box.value, kindOfKey(key)), function () { setStatus(label + ' copied.'); });
+      copyText(tidy(box.value, kindOfKey(key)), function (ok) { setStatus(ok ? label + ' copied.' : 'The browser did not copy - press Copy again.'); });
     }));
     panel.appendChild(row);
   }
 
   /* ECM ID to read, from the page's address when it has one. */
   var idRow = document.createElement('div');
-  idRow.style.cssText = 'display:grid;grid-template-columns:1fr auto auto auto;gap:6px;margin:0 0 4px;' + FONT;
+  idRow.style.cssText = 'display:grid;grid-template-columns:1fr auto auto auto auto;gap:6px;margin:0 0 4px;' + FONT;
   var idBox = document.createElement('input');
   idBox.placeholder = 'ECM ID';
   idBox.style.cssText = boxStyle();
   idRow.appendChild(idBox);
   idRow.appendChild(smallBtn('Read', function () { readCase(); }));
+  var fullBtn = smallBtn('Full case', function () { fullCase(); });
+  fullBtn.title = 'Read the case, save its transaction file to Downloads and copy it all for the tool';
+  idRow.appendChild(fullBtn);
   idRow.appendChild(smallBtn('Statistics', function () { openStats(); }));
   idRow.appendChild(smallBtn('Clear', function () { clearCase(); }));
   panel.appendChild(idRow);
+  trxLine = document.createElement('div');
+  trxLine.style.cssText = 'display:none;align-items:center;justify-content:space-between;gap:6px;margin:0 0 4px;padding:3px 6px;' +
+    'border-radius:5px;background:#374151;' + FONT + 'font-size:12px';
+  trxText = document.createElement('span');
+  trxText.style.cssText = 'word-break:break-all';
+  trxLine.appendChild(trxText);
+  trxLine.appendChild(smallBtn('Leave out', function () {
+    state.trx = null; state.trxAt = null; save();
+    setStatus('Copy to tool now fills Sheet1 only - no case folder, file or export.');
+  }));
+  panel.appendChild(trxLine);
 
   heading('Case');
   CASE_FIELDS.forEach(function (f) { fieldRow(f[0], f[1]); });
   heading('Customer');
   CUST_FIELDS.forEach(function (f) { fieldRow(f[0], f[1]); });
   heading('Counterparties (name, address)');
+  var pickRow = document.createElement('div');
+  pickRow.style.cssText = 'margin:0 0 4px';
+  pickRow.appendChild(smallBtn('Pick from Statistics', function () { pickCounterparties(); }));
+  panel.appendChild(pickRow);
   for (var n = 1; n <= CP_COUNT; n++) {
     (function (n) {
       var row = document.createElement('div');
@@ -543,6 +702,23 @@
         row.appendChild(box);
       });
       panel.appendChild(row);
+      /* Its other addresses (Sheet1 X:Z on its row) - shown when a copy gives it more than one. */
+      var oa = document.createElement('div');
+      oa.style.cssText = 'display:none;grid-template-columns:34px 1fr 1fr 1fr;gap:6px;align-items:center;margin:0 0 4px;' + FONT;
+      var oaLab = document.createElement('span');
+      oaLab.textContent = 'other';
+      oaLab.style.cssText = 'font-size:11px;color:#9ca3af';
+      oa.appendChild(oaLab);
+      [1, 2, 3].forEach(function (m) {
+        var box = document.createElement('input');
+        box.placeholder = 'Other address ' + m;
+        box.style.cssText = boxStyle();
+        box.onchange = function () { box.value = tidy(box.value); save(); };
+        inputs[cpKey(n, 'oa' + m)] = box;
+        oa.appendChild(box);
+      });
+      oaRows[n] = oa;
+      panel.appendChild(oa);
     })(n);
   }
 
@@ -562,7 +738,7 @@
   });
   capBtns.appendChild(smallBtn('Undo', function () { undoCapture(); }));
 
-  var mainBtn = smallBtn('Copy to tool', copyToTool, true);
+  var mainBtn = smallBtn('Copy to tool', function () { copyToTool(false); }, true);
   mainBtn.style.cssText += ';display:block;height:30px;line-height:30px;margin:10px 0 6px';
   panel.appendChild(mainBtn);
 
@@ -587,25 +763,31 @@
     e.preventDefault();
   });
 
+  /* done(true) once the text is on the clipboard, done(false) when the browser refused - it copies
+     only straight after a click, so a copy at the end of a long run can be refused. */
   function copyText(text, done) {
     var fallback = function () {
-      var ta = document.createElement('textarea');
+      var ok = false, ta = document.createElement('textarea');
       ta.value = text;
       ta.style.cssText = 'position:fixed;left:-9999px;top:0';
-      document.body.appendChild(ta);
+      panel.appendChild(ta);                    /* inside the panel, so onCopy leaves it alone */
       ta.select();
-      document.execCommand('copy');
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
       ta.remove();
-      done();
+      done(!!ok);
     };
-    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, fallback);
+    } else {
+      fallback();
+    }
   }
 
   /* ---- Reading the case from ECM */
   function currentId() { return (idBox.value.match(/\d{3,}/) || [''])[0]; }
   async function readCase() {
     var id = currentId();
-    if (!id) { setStatus('Type the ECM ID, then press Read.'); return; }
+    if (!id) { setStatus('Type the ECM ID, then press Read.'); return false; }
     idBox.value = id;
     if (state.ecm !== id) {           /* another case: start it fresh */
       state = { ecm: id, v: {} };
@@ -621,7 +803,7 @@
       ]);
       var info = both[0] || {}, focal = both[1] || {};
       delete reqPages[id];
-      if (info.error) { save(); setStatus('Could not read the case details: ' + info.error); return; }
+      if (info.error) { save(); setStatus('Could not read the case details: ' + info.error); return false; }
       var a = info.address || {};
       setVal('alert', info.velocity);
       setVal('name', info.customer);
@@ -636,16 +818,55 @@
         (missing.length ? '\nNot found: ' + missing.join(', ') + ' - type them in if needed.' : '') +
         (focal.error ? '\nProgram: ' + focal.error + '.' : '') +
         '\nCopy counterparties, phones or emails from ECM (Ctrl+C) and they come in here. Then Copy to tool.');
+      return true;
     } catch (e) {
       delete reqPages[id];
       save();
       setStatus(e.message === 'LOGIN' ? 'ECM sent you to the login page - log in again, then press Read.' :
         'Could not read the case: ' + e.message);
+      return false;
+    }
+  }
+
+  /* ---- Full case: Read, then the transaction file into Downloads, then Copy to tool with the
+     file's name - the tool's Ctrl+V does the rest (case folder, file, export, counterparties). */
+  var busy = false;
+  function stampOf(d) {
+    var two = function (x) { return ('0' + x).slice(-2); };
+    return '' + d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds());
+  }
+  async function fullCase() {
+    var id = currentId();
+    if (!id) { setStatus('Type the ECM ID, then press Full case.'); return; }
+    if (busy) return;
+    busy = true;
+    try {
+      if (!(await readCase())) return;
+      var at = stampOf(new Date()), name = '';
+      setStatus('Read case ' + id + '. Getting its transaction file from the Statistics page ... (a minute or two at most)');
+      var ex = await getExport(id), vel = tidy(getVal('alert'));
+      if (ex.blob) {
+        name = fileName(ex.disp, ex.type, vel ? id + '_' + safeName(vel) : id);
+        saveBlob(ex.blob, name);
+      } else if (!/^OK/.test(ex.result || '')) {
+        setStatus('Read case ' + id + ', but its transaction file did not download: ' + ex.result + '.\n' +
+          'Copy to tool still fills Sheet1; put the file in the case folder yourself, then press Export Trx File.');
+        return;
+      }
+      state.trx = name;
+      state.trxAt = at;
+      save();
+      copyToTool(true);
+    } catch (e) {
+      setStatus(e.message === 'LOGIN' ? 'ECM sent you to the login page - log in again, then press Full case.' :
+        'Full case stopped: ' + e.message);
+    } finally {
+      busy = false;
     }
   }
   function clearCase() {
     var id = currentId();
-    state = { ecm: id, v: {} };
+    state = { ecm: id, v: {} };   /* drops the transaction file too */
     show();
     if (id) setVal('ecm', id);
     save();
@@ -685,9 +906,11 @@
           if (node && node.nodeType !== 1) node = node.parentElement;
         }
       }
-      if (!text || !text.trim()) return;
+      if (!text || !text.trim() || text.indexOf(MARK + SEP) === 0) return;
       var lines = text.split(/\r?\n/).filter(function (l) { return l.trim(); });
-      if (lines.length > 20) { setStatus('Copied ' + lines.length + ' lines - too many to take in. Copy fewer rows.'); return; }
+      /* Rows of a table (a grid of transactions) can be many; free text is kept short. */
+      var most = node && node.closest && node.closest('table') ? 500 : 20;
+      if (lines.length > most) { setStatus('Copied ' + lines.length + ' lines - too many to take in. Copy fewer rows.'); return; }
       onStats = /statistics/i.test(doc.location ? doc.location.pathname : '');
       takeIn(lines, node, onStats);
     } catch (err) { /* never stand in the way of the copy */ }
@@ -697,29 +920,147 @@
      of its column - counted from the cell the selection started in. */
   function takeIn(lines, node, onStats) {
     var cell = node && node.closest ? node.closest('td,th') : null, table = cell ? cell.closest('table') : null;
-    var startCol = 0, row = cell ? cell.parentElement : null, c, items = [], label = '';
-    if (cell) for (c = row.firstElementChild; c && c !== cell; c = c.nextElementSibling) startCol += c.colSpan || 1;
-    if (!cell && node) label = fieldLabel(node);
-    lines.forEach(function (line) {
-      var cells = line.split('\t');
-      cells.forEach(function (raw, i) {
-        var v = tidy(raw), header = table ? headerAt(table, row, startCol + i) : label, kind;
-        if (!v) return;
-        kind = kindOf(v, header, onStats);
-        if (kind !== 'skip') items.push({ v: v, kind: kind, header: header });
+    var row = cell ? cell.parentElement : null, items = [], label = '', grid = null, headRow = null, r0 = -1, c0 = 0;
+    if (table) {
+      grid = tableGrid(table);
+      r0 = row.rowIndex;
+      c0 = Math.max(0, colOf(grid, r0, cell));
+      headRow = headerRowFor(table, row);
+    } else if (node) {
+      label = fieldLabel(node);
+    }
+    lines.forEach(function (line, k) {
+      var cells = line.split('\t'), tr = table ? table.rows[r0 + k] : null, own = [], rowItems = [], drcr = '';
+      /* Each copied row's own cells from the selection's first column on - a cell merged down
+         from a row above belongs to that row and is not copied again. */
+      if (tr) Array.prototype.forEach.call(tr.cells, function (td) {
+        var cc = colOf(grid, r0 + k, td);
+        if (cc >= c0) own.push(cc);
       });
+      cells.forEach(function (raw, i) {
+        var v = tidy(raw), header = table ? (own[i] != null ? headerText(table, grid, headRow, own[i]) : '') : label, kind, side;
+        if (!v) return;
+        if (DRCR_RX.test(clean(header))) {               /* the row's direction, for whose side is whose */
+          if (/^(dr|debit|d)$/i.test(v)) drcr = 'DR'; else if (/^(cr|credit|c)$/i.test(v)) drcr = 'CR';
+          return;
+        }
+        kind = kindOf(v, header, onStats);
+        side = sideOf(header);
+        if (kind !== 'skip') rowItems.push({ v: v, kind: kind, header: header, side: side, rk: k + ':' + side });
+      });
+      sideRow(rowItems, drcr);
+      /* names first, so each address finds the counterparty of its row */
+      items = items.concat(rowItems.filter(function (it) { return it.kind === 'cpname'; }),
+        rowItems.filter(function (it) { return it.kind !== 'cpname' && it.kind !== 'skip'; }));
     });
     if (!items.length) { setStatus('That copy had nothing the tool needs (amounts, dates and IDs are left out).'); return; }
-    lastCapture = { items: items, placed: [] };
+    lastCapture = { items: items, placed: [], rows: lines.length };
     place(lastCapture);
   }
 
-  /* Puts each item of a capture in its field, remembering what was there (for Undo). */
+  /* ---- A transaction row has two sides: Beneficiary (receives) and Originator (sends). One is
+     the customer: the side whose name is the customer's, else by the row's Dr Cr - DR (money
+     out): the customer is the Originator, CR: the Beneficiary (the rule the tool's Counterparty
+     column uses). The customer's side gives no counterparty; its address is one of the
+     customer's other addresses. A country joins the address of its side. */
+  var DRCR_RX = /^(dr\s*\/?\s*cr|cr\s*\/?\s*dr|debit\s*\/?\s*credit|credit\s*\/?\s*debit|d\s*\/\s*c)$/i;
+  function sideOf(header) {
+    var h = (header || '').toLowerCase();
+    if (/beneficiar|payee|receiver|recipient|creditor/.test(h)) return 'ben';
+    if (/originator|payer|remitter|sender|debtor/.test(h)) return 'org';
+    return '';
+  }
+  function sameName(a, b) { var x = merchantOf(a).key; return !!x && x === merchantOf(b).key; }
+  function sideRow(row, drcr) {
+    var has = {}, cust = '', custName = tidy(getVal('name'));
+    row.forEach(function (it) { if (it.side) has[it.side] = true; });
+    if (has.ben && has.org) {
+      row.forEach(function (it) { if (!cust && it.kind === 'cpname' && custName && sameName(it.v, custName)) cust = it.side; });
+      if (!cust && drcr) cust = drcr === 'DR' ? 'org' : 'ben';
+    }
+    row.forEach(function (it) {
+      if (it.kind !== 'cpcountry') return;
+      var a = row.filter(function (x) { return x.kind === 'cpaddr' && x.side === it.side; })[0];
+      if (a && !endsWithWord(a.v, it.v)) a.v = a.v + ', ' + it.v;
+      it.kind = 'skip';
+    });
+    row.forEach(function (it) {
+      if (it.kind === 'cpaddr' && countryOnly(it.v)) it.kind = 'skip';
+      if (!cust || it.side !== cust) return;
+      if (it.kind === 'cpname') it.kind = 'skip';
+      else if (it.kind === 'cpaddr') it.kind = 'custaddr';
+    });
+  }
+  function endsWithWord(a, w) {
+    return new RegExp('(^|[\\s,])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\.?$', 'i').test(a.trim());
+  }
+  /* An address that is only a country ("US", "United States"). */
+  function countryOnly(v) {
+    var k = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return k.length <= 3 || /^(UNITEDSTATES|UNITEDSTATESOFAMERICA|UNITEDKINGDOM)$/.test(k);
+  }
+  /* For comparing addresses: letters and digits, without a country (or state) code at the end. */
+  function addrKey(a) {
+    var w = String(a || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim()
+      .replace(/ (UNITED STATES OF AMERICA|UNITED STATES|USA|US)$/, ''), parts = w.split(' ');
+    if (parts.length >= 3 && /^[A-Z]{2,3}$/.test(parts[parts.length - 1])) parts.pop();
+    return parts.join('');
+  }
+  /* The same address: equal, or one holds all of the other (no zip, no unit...). */
+  function sameAddr(a, b) {
+    var x = addrKey(a), y = addrKey(b), s, l;
+    if (!x || !y) return false;
+    if (x === y) return true;
+    s = x.length < y.length ? x : y;
+    l = s === x ? y : x;
+    return s.length >= 8 && l.indexOf(s) >= 0;
+  }
+  function cpWithName(v) {
+    for (var n = 1; n <= CP_COUNT; n++) if (getVal(cpKey(n, 'name')) && sameName(getVal(cpKey(n, 'name')), v)) return n;
+    return 0;
+  }
+  function cpHasAddr(n, v) {
+    return [cpKey(n, 'addr'), cpKey(n, 'oa1'), cpKey(n, 'oa2'), cpKey(n, 'oa3')].some(function (k) { return sameAddr(getVal(k), v); });
+  }
+  function custHasAddr(v) {
+    return ['address', 'oaddr1', 'oaddr2', 'oaddr3'].some(function (k) { return sameAddr(getVal(k), v); });
+  }
+
+  /* Puts each item of a capture in its field, remembering what was there (for Undo). A name
+     already among the counterparties is not added again; an address it already has is not
+     added again; another address of it goes to its other addresses. */
   function place(cap) {
-    var lastCp = 0, notes = [];
+    var lastCp = 0, notes = [], cpOf = {}, dropped = {}, chosen = false, k;
+    /* Several rows copied when counterparties are already chosen (Pick from Statistics, or typed):
+       the rows give those counterparties their addresses; other names are listed, not added. */
+    for (k = 1; k <= CP_COUNT; k++) if (getVal(cpKey(k, 'name'))) chosen = true;
+    chosen = chosen && cap.rows > 1;
     cap.placed = [];
     cap.items.forEach(function (it) {
-      var key = target(it.kind, lastCp), prev;
+      var key = '', prev, n = 0;
+      if (it.rk && dropped[it.rk]) return;          /* the address of a name left out */
+      if (it.kind === 'cpname' && (n = cpWithName(it.v))) {
+        lastCp = n;
+        if (it.rk) cpOf[it.rk] = n;
+        notes.push('"' + it.v + '" - already Counterparty ' + n);
+        return;
+      }
+      if (it.kind === 'cpname' && (chosen || !target('cpname'))) {
+        if (it.rk) dropped[it.rk] = true;
+        notes.push('"' + it.v + '" - not added (' + (chosen ? 'counterparties already chosen; copy its row alone to add it' :
+          'no free counterparty left') + ')');
+        return;
+      }
+      if (it.kind === 'cpaddr') {
+        n = (it.rk && cpOf[it.rk]) || lastCp;
+        if (n && cpHasAddr(n, it.v)) { notes.push('"' + it.v + '" - Counterparty ' + n + ' has it already'); return; }
+        if (n && getVal(cpKey(n, 'addr'))) {
+          key = [1, 2, 3].map(function (m) { return cpKey(n, 'oa' + m); }).filter(function (k) { return !getVal(k); })[0] || '';
+          if (!key) { notes.push('"' + it.v + '" - Counterparty ' + n + ' has no free other address'); return; }
+        }
+      }
+      if (it.kind === 'custaddr' && custHasAddr(it.v)) { notes.push('"' + it.v + '" - the customer has it already'); return; }
+      key = key || target(it.kind, n || lastCp);
       if (!key) { notes.push('"' + it.v + '" - ' + (it.kind === 'unknown' ? 'what is it? Pick below.' : 'no free ' + kindName(it.kind) + ' left')); return; }
       prev = getVal(key);
       if ((key === 'phone' || key === 'email') && prev && prev.toLowerCase().indexOf(it.v.toLowerCase()) < 0) {
@@ -727,12 +1068,19 @@
       } else {
         setVal(key, it.kind === 'email' ? tidy(it.v, 'email') : it.kind === 'phone' ? tidy(it.v, 'phone') : it.v);
       }
-      if (/^c\dname$/.test(key)) lastCp = +key.charAt(1);
+      if (/^c\dname$/.test(key)) {
+        lastCp = +key.charAt(1);
+        if (it.rk) cpOf[it.rk] = lastCp;
+      }
       cap.placed.push({ key: key, prev: prev });
       notes.push('"' + it.v + '" -> ' + keyName(key) + (it.header ? '  (from "' + it.header + '")' : ''));
     });
     save();
-    capText.textContent = 'Copied:\n' + notes.join('\n');
+    /* The same line for many rows is shown once, with how many times. */
+    var seen = {}, lines = [];
+    notes.forEach(function (s) { if (seen[s]) seen[s].n++; else { seen[s] = { s: s, n: 1 }; lines.push(seen[s]); } });
+    capText.textContent = 'Copied' + (cap.rows > 1 ? ' (' + cap.rows + ' rows)' : '') + ':\n' +
+      lines.map(function (x) { return x.s + (x.n > 1 ? '  (x' + x.n + ')' : ''); }).join('\n');
     capBox.style.display = 'block';
     setStatus(cap.placed.length ? 'Taken in. Wrong field? Pick the right one below, or Undo.' : 'Pick what it is below.');
   }
@@ -752,6 +1100,7 @@
         if (!getVal('address')) return 'address';
         return target('oaddr');
       case 'oaddr':
+      case 'custaddr':
         for (n = 1; n <= 3; n++) if (!getVal('oaddr' + n)) return 'oaddr' + n;
         return '';
       case 'name': return 'name';
@@ -762,11 +1111,12 @@
     return '';
   }
   function kindName(kind) {
-    return { cpname: 'counterparty', cpaddr: 'counterparty address', address: 'address', oaddr: 'other address' }[kind] || kind;
+    return { cpname: 'counterparty', cpaddr: 'counterparty address', address: 'address', oaddr: 'other address',
+      custaddr: 'other address' }[kind] || kind;
   }
   function keyName(key) {
-    var m = /^c(\d)(name|addr)$/.exec(key), f;
-    if (m) return 'Counterparty ' + m[1] + (m[2] === 'addr' ? ' address' : '');
+    var m = /^c(\d)(name|addr|oa(\d))$/.exec(key), f;
+    if (m) return 'Counterparty ' + m[1] + (m[2] === 'addr' ? ' address' : m[3] ? ' other address ' + m[3] : '');
     f = CASE_FIELDS.concat(CUST_FIELDS).filter(function (x) { return x[0] === key; })[0];
     return f ? f[1] : key;
   }
@@ -816,13 +1166,132 @@
   }
   function closeStats() { if (statsWrap) statsWrap.style.display = 'none'; }
 
+  /* ---- Counterparties picked from the Statistics report the way the tool's own sampling
+     (modCPSample) picks them: the top counterparty of each alert rule (Alert Information) by its
+     total debit and credit value, rules in order of that value, at most 5; fewer than 3 is
+     topped up with the highest values left. Names that differ only in reference codes (words with
+     digits), punctuation or spacing count as one merchant, written as the merchant part. */
+  function money(s) {
+    var v = clean(s), neg = /^\(.*\)$|^-/.test(v), n = parseFloat(v.replace(/[^\d.]/g, ''));
+    return isNaN(n) ? 0 : Math.abs(neg ? -n : n);
+  }
+  function merchantOf(name) {
+    var words = tidy(name).split(' ').filter(function (w) { return !/\d/.test(w); })
+      .map(function (w) { return w.replace(/^[^A-Za-z&]+|[^A-Za-z&.]+$/g, ''); }).filter(Boolean);
+    var shown = words.join(' ') || tidy(name);
+    return { key: shown.toUpperCase().replace(/[^A-Z0-9&]/g, ''), name: shown };
+  }
+  function statsCounterpartyRows(id) {
+    var found = null;
+    function findTable(d) {
+      var hit = null;
+      Array.prototype.some.call(d.querySelectorAll('table'), function (tb) {
+        if (tb.querySelector('table')) return false;
+        var hr = headerRowFor(tb, null);
+        if (hr && hr.closest('table') === tb && /counter\s*party\s*name/i.test(hr.textContent)) { hit = tb; return true; }
+        return false;
+      });
+      return hit;
+    }
+    return withFrame(STAT_BASE + id, function (d) {
+      return d.body ? findTable(d) : null;
+    }, function (d, tb) {
+      if (!d) return { error: tb === 'page did not finish loading' ? 'no counterparty table appeared in the Statistics report' : tb };
+      var grid = tableGrid(tb), hr = headerRowFor(tb, null), hi = hr.rowIndex, heads = grid[hi] || [], cols = {}, c, rows = [], r;
+      for (c = 0; c < heads.length; c++) {
+        var h = heads[c] ? clean(heads[c].textContent) : '';
+        if (/alert information/i.test(h) && cols.alert == null) cols.alert = c;
+        if (/counter\s*party\s*name/i.test(h) && cols.name == null) cols.name = c;
+        if (/value/i.test(h) && /debit/i.test(h) && cols.dr == null) cols.dr = c;
+        if (/value/i.test(h) && /credit/i.test(h) && cols.cr == null) cols.cr = c;
+      }
+      if (cols.name == null) return { error: 'the counterparty table had no CounterParty Name column' };
+      function at(row, col) { return col != null && grid[row] && grid[row][col] ? clean(grid[row][col].textContent) : ''; }
+      for (r = hi + 1; r < grid.length; r++) {
+        var nm = at(r, cols.name);
+        if (!nm || /^total\b/i.test(nm) || /counter\s*party\s*name/i.test(nm)) continue;
+        rows.push({ alert: at(r, cols.alert), name: nm, value: money(at(r, cols.dr)) + money(at(r, cols.cr)) });
+      }
+      return { rows: rows };
+    });
+  }
+  async function pickCounterparties() {
+    var id = currentId(), n;
+    if (!id) { setStatus('Type the ECM ID first.'); return; }
+    var have = false;
+    for (n = 1; n <= CP_COUNT; n++) if (getVal(cpKey(n, 'name')) || getVal(cpKey(n, 'addr'))) have = true;
+    if (have && !window.confirm('Replace the counterparties in the panel with the ones picked from Statistics?')) return;
+    setStatus('Reading the Statistics report for case ' + id + ' ... (a report can take a minute)');
+    var res;
+    try { res = await statsCounterpartyRows(id); } catch (e) {
+      setStatus(e.message === 'LOGIN' ? 'ECM sent you to the login page - log in again.' : 'Could not read Statistics: ' + e.message);
+      return;
+    }
+    if (res.error) { setStatus('Could not pick counterparties: ' + res.error + '.'); return; }
+    var groups = {}, totals = {}, names = {};
+    res.rows.forEach(function (r) {
+      var m = merchantOf(r.name), g = r.alert || '(no rule)';
+      if (!m.key) return;
+      groups[g] = groups[g] || {};
+      groups[g][m.key] = (groups[g][m.key] || 0) + r.value;
+      totals[m.key] = (totals[m.key] || 0) + r.value;
+      if (!names[m.key]) names[m.key] = m.name;
+    });
+    var tops = Object.keys(groups).map(function (g) {
+      var best = null;
+      Object.keys(groups[g]).forEach(function (k) { if (best === null || groups[g][k] > groups[g][best]) best = k; });
+      return { g: g, k: best, v: groups[g][best] };
+    }).sort(function (a, b) { return b.v - a.v; });
+    var picked = [], why = {};
+    tops.forEach(function (t) {
+      if (picked.length < CP_COUNT && picked.indexOf(t.k) < 0) { picked.push(t.k); why[t.k] = 'top of ' + t.g; }
+    });
+    Object.keys(totals).sort(function (a, b) { return totals[b] - totals[a]; }).forEach(function (k) {
+      if (picked.length < 3 && picked.indexOf(k) < 0) { picked.push(k); why[k] = 'next highest'; }
+    });
+    if (!picked.length) { setStatus('The Statistics report listed no counterparties for case ' + id + '.'); return; }
+    var placed = [], fmt = function (v) { return v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    for (n = 1; n <= CP_COUNT; n++) {
+      ['name', 'addr', 'oa1', 'oa2', 'oa3'].forEach(function (part) {
+        var key = cpKey(n, part);
+        placed.push({ key: key, prev: getVal(key) });
+        inputs[key].value = '';
+      });
+    }
+    picked.forEach(function (k, i) { setVal(cpKey(i + 1, 'name'), names[k]); });
+    save();
+    lastCapture = { items: [], placed: placed };
+    var others = Object.keys(totals).filter(function (k) { return picked.indexOf(k) < 0; })
+      .sort(function (a, b) { return totals[b] - totals[a]; });
+    capText.textContent = 'Picked from Statistics (top counterparty of each alert rule, by debit + credit value):\n' +
+      picked.map(function (k, i) { return (i + 1) + '. ' + names[k] + ' - ' + fmt(totals[k]) + ' (' + why[k] + ')'; }).join('\n') +
+      (others.length ? '\nNot picked: ' + others.slice(0, 8).map(function (k) { return names[k] + ' ' + fmt(totals[k]); }).join('; ') +
+        (others.length > 8 ? '; and ' + (others.length - 8) + ' more' : '') : '');
+    capBox.style.display = 'block';
+    setStatus('Counterparties filled from Statistics. Change any by typing, or copy others from the Statistics page. Undo puts back what was there.');
+  }
+
   /* ---- Copy to tool: every field, on one line */
-  function copyToTool() {
+  function copyToTool(afterFull) {
     if (!tidy(getVal('ecm'))) { setStatus('There is no ECM Case to copy - press Read first.'); return; }
-    var text = MARK + SEP + allKeys().map(function (k) { return k + '=' + tidy(getVal(k), kindOfKey(k)); }).join(SEP);
-    copyText(text, function () {
-      setStatus('Copied case ' + tidy(getVal('ecm')) + ' for the tool.\nIn Excel: click any cell in the tool ' +
-        '(don\'t double-click into one) and press Ctrl+V. Sheet1 fills in.');
+    var pairs = allKeys().map(function (k) { return k + '=' + tidy(getVal(k), kindOfKey(k)); });
+    if (state.trx != null) pairs.push('trx=' + state.trx, 'trxat=' + (state.trxAt || ''));
+    var text = MARK + SEP + pairs.join(SEP), id = tidy(getVal('ecm'));
+    mainBtn.style.outline = '';
+    copyText(text, function (ok) {
+      var what = state.trx == null ? 'Sheet1 fills in.' :
+        'Sheet1 fills in, the case folder is made, the transaction file goes into Transaction Files and Export Trx ' +
+        'File starts (pick the export type); after it the counterparties and addresses fill in from the transactions.';
+      var file = state.trx == null ? '' : state.trx ? 'Transaction file saved to Downloads as ' + state.trx + '.\n' :
+        'Transaction file downloading under ECM\'s own name - the tool takes the newest download.\n';
+      if (!ok) {
+        mainBtn.style.outline = '3px solid #facc15';
+        setStatus((afterFull ? 'Case ' + id + ' read. ' + file : '') + 'The browser did not copy (it copies only straight ' +
+          'after a click) - click Copy to tool, then in Excel click any cell in the tool and press Ctrl+V.');
+        return;
+      }
+      setStatus((afterFull ? 'Case ' + id + ' read. ' : '') + file + 'Copied case ' + id + ' for the tool.\n' +
+        'In Excel: click any cell in the tool (don\'t double-click into one) and press Ctrl+V. ' + what);
     });
   }
 
