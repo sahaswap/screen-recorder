@@ -107,3 +107,46 @@ ECM's original name.
 
 The first time, Edge may ask to allow this site to download multiple files. Choose **Allow**.
 If the session expires, it stops and asks you to log in again.
+
+## 4. ecm-to-tool.js - one case into the AML tool
+
+A floating panel on an ECM case page (a favorite made from `ecm-to-tool-bookmarklet.txt`, or
+paste the file into the Console). The ECM ID comes from the page's address; on other pages type
+it and press **Read**. Drag it by its title.
+
+- **Read** fills ECM Case, Velocity Alert ID, Customer Name, Customer Address, Country and
+  Program (description and name), with the same readers as `ecm-export.js`.
+- **Copy and it is taken in:** while the panel is open, anything copied (Ctrl+C) on the ECM page
+  goes into its field, picked from the column header or field label it was copied from:
+  Beneficiary / Originator / Counterparty columns become counterparties 1-5 (and their address
+  columns their addresses), phone and email fields go to Phone and Email, an address to Customer
+  Address or Other address 1-3. Amounts, dates, counts and IDs are left out. A column of names
+  fills the next free counterparties. Each copy shows where it went, with buttons to move it to
+  another field or undo it.
+- **Statistics** opens the case's Statistics page over the current one, to copy counterparties
+  from without leaving the page.
+- **Cleaning:** every value loses stray and non-breaking spaces, invisible characters and stray
+  commas, semicolons or bullets at its ends; curly quotes become straight; emails lose `mailto:`
+  and spaces and become lower case; phones keep only digits and `+ - ( ) . x`. Capitalising is
+  left to Sheet1.
+- **Copy to tool** copies the case on one line. In Excel, click any cell in the tool (not inside
+  a cell's text) and press **Ctrl+V**: the tool's Ctrl+V (Module2 `OsddPaste`) fills Sheet1 -
+  J9, J10, J13, J14, the country's ISO Code 2 in L27 (Sheet1 fills the country, ISO Code 3 and
+  the risk), Program Name in J7 (matched to Program_Library), Phone AA14, Email AB14, other
+  addresses X14:Z14, and counterparties 1-5 in J18:J22 with addresses in T18:T22. If Sheet1
+  holds another case it asks first, then clears what Reset clears. A blank field is left alone.
+- **Copy** beside a field copies just that field, which works with no change to the tool.
+- The case is kept for the tab (`sessionStorage`) until the tab closes; **Clear** starts it over.
+
+Browsers can't write into Excel themselves; the clipboard is the bridge, so Chrome and Excel
+must share one (the same VDI session, or both on the laptop).
+
+## 5. ecm-page-map.js - where everything is on a case's pages
+
+Run on an ECM case page (favorite from `ecm-page-map-bookmarklet.txt`). It opens each case page
+in a hidden frame - Requirements, Customer Info, Focal Entity, Statistics, Research, Entity
+Relations and any other case page linked from the current one - and lists every labelled field
+(label, element id, kind of box, length) and every table (heading, column headers, rows, and per
+column the kind of values and how many are filled), with the tabs and export buttons. For
+Requirements it also lists every tab's fields. Values are never shown; runs of 5 or more digits
+show as #. Its report decides what ECM to Tool should pick up next.
