@@ -5,22 +5,21 @@
     - It reads the case from ECM: ECM Case, Velocity Alert ID, Customer Name, Customer Address,
       Country and Program.
     - While it is open, anything you copy (Ctrl+C) on the ECM page is taken in: it works out
-      what it is from the column or label it was copied from - a counterparty from a
-      Beneficiary / Originator column, a phone, an email, an address - and puts it in its place,
-      cleaned up (stray spaces, odd characters). Each one can be moved to another field or
-      undone. "Statistics" opens the case's Statistics page over this one, to copy counterparties
-      from without leaving the page.
+      what it is from the column or label it was copied from - a phone, an email, an address -
+      and puts it in its place, cleaned up (stray spaces, odd characters). Each one can be moved
+      to another field or undone. Counterparties are not taken here: the tool picks them from the
+      transaction file after the export. "Statistics" opens the case's Statistics page over this
+      one.
     - "Copy to tool": in Excel click any cell in the tool (don't double-click into one) and press
       Ctrl+V - the tool's Ctrl+V (Module2 OsddPaste) fills Sheet1. "Copy" beside a field copies
       just that field, which needs nothing in the tool.
-    - "Read case" (or the ID and Enter) reads the case and picks counterparties 1-5 from the
-      Statistics report, to check and change. "Import to tool" then saves the case's transaction
-      file (Export Transactions) to Downloads as <ECM ID>_<Velocity Alert ID>_<file name>, and the
-      case as <ECM ID>_AMLTOOL.txt: the open tool takes it in by itself (Module2's watcher) - fills
-      Sheet1, makes the case folder, puts the file in it (unzipped), exports it as EN Network and
-      fills the counterparties and addresses - with no Ctrl+V.
-    - A counterparty name with reference codes around it ("AMAZON MKTPL*2K4L39RT2") comes in
-      without them, and a code still on a name is taken off when the case is sent.
+    - "Read case" (or the ID and Enter) reads the case, to check and change. "Import to tool" then
+      saves the case's transaction file (Export Transactions) to Downloads as
+      <ECM ID>_<Velocity Alert ID>_<file name>, and the case as <ECM ID>_AMLTOOL.txt (and on the
+      clipboard): the open tool takes it in by itself (Module2's watcher) - fills Sheet1, makes the
+      case folder, puts the file in it (unzipped), exports it as EN Network and picks the
+      counterparties and their addresses from it - with no Ctrl+V.
+    - The customer name loses the reference code ECM puts at its end ("... ZQ4B71K9X").
   The case is kept for this tab (sessionStorage) until the tab closes, so a reload loses nothing.
   Run on any ECM page while logged in: add ecm-to-tool-bookmarklet.txt as a favorite, or paste
   this into the Console (Ctrl+Shift+J). Uses your existing session; nothing is sent anywhere else.
@@ -28,7 +27,7 @@
 (function () {
   if (document.getElementById('__ecmToTool')) return;
 
-  var VERSION = '2026-11-29c';
+  var VERSION = '2026-11-30b';
   var REQ_BASE = location.origin + '/ECM/Case/Requirements.aspx?caseid=';
   var STAT_BASE = location.origin + '/ECM/Case/Statistics.aspx?caseid=';
   /* Focal Entity info tab; the second address is tried if the first does not answer. */
@@ -42,9 +41,7 @@
   var SEP = '¦';
   var STORE = '__ecmToTool';
   var CASE_FIELDS = [['ecm', 'ECM Case'], ['alert', 'Alert ID'], ['progdesc', 'Program (description)'], ['progname', 'Program (name)']];
-  var CUST_FIELDS = [['name', 'Customer Name'], ['address', 'Customer Address'], ['country', 'Country'],
-    ['phone', 'Phone'], ['email', 'Email'], ['oaddr1', 'Other address 1'], ['oaddr2', 'Other address 2'], ['oaddr3', 'Other address 3']];
-  var CP_COUNT = 5;
+  var CUST_FIELDS = [['name', 'Customer Name'], ['address', 'Customer Address'], ['country', 'Country']];
   /* The fields ECM gives (Read refreshes these); the rest come from what is copied or typed. */
   var READ_KEYS = ['alert', 'name', 'address', 'country', 'progdesc', 'progname'];
   /* The Statistics page's Export Transactions button, and how long a click on it is given for
@@ -613,12 +610,7 @@
 
   /* ---- State: the case's fields, kept for this tab */
   var inputs = {}, state = { ecm: '', v: {} }, lastCapture = null;
-  function cpKey(n, part) { return 'c' + n + part; }
-  function allKeys() {
-    var keys = CASE_FIELDS.concat(CUST_FIELDS).map(function (f) { return f[0]; });
-    for (var n = 1; n <= CP_COUNT; n++) keys.push(cpKey(n, 'name'), cpKey(n, 'addr'), cpKey(n, 'oa1'), cpKey(n, 'oa2'), cpKey(n, 'oa3'));
-    return keys;
-  }
+  function allKeys() { return CASE_FIELDS.concat(CUST_FIELDS).map(function (f) { return f[0]; }); }
   function save() {
     allKeys().forEach(function (k) { state.v[k] = inputs[k].value; });
     try { sessionStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* storage blocked */ }
@@ -628,13 +620,9 @@
     try { var s = JSON.parse(sessionStorage.getItem(STORE) || 'null'); return s && s.v ? s : null; } catch (e) { return null; }
   }
   function show() { allKeys().forEach(function (k) { inputs[k].value = state.v[k] || ''; }); refreshRows(); }
-  /* A counterparty's other addresses show only when it has some; the transaction file's line
-     only after Import to tool. */
-  var oaRows = {}, trxLine = null, trxText = null, lastFile = null, exportNote = '';
+  /* The transaction file's line shows only after Import to tool. */
+  var trxLine = null, trxText = null, lastFile = null, exportNote = '';
   function refreshRows() {
-    for (var n = 1; n <= CP_COUNT; n++) {
-      if (oaRows[n]) oaRows[n].style.display = [1, 2, 3].some(function (m) { return inputs[cpKey(n, 'oa' + m)].value; }) ? 'grid' : 'none';
-    }
     if (trxLine) {
       trxLine.style.display = state.trx != null ? 'flex' : 'none';
       trxText.textContent = state.trx != null ? 'Transaction file: ' + (state.trx || '(ECM\'s own name - the newest download)') : '';
@@ -738,48 +726,6 @@
   CASE_FIELDS.forEach(function (f) { fieldRow(f[0], f[1]); });
   heading('Customer');
   CUST_FIELDS.forEach(function (f) { fieldRow(f[0], f[1]); });
-  heading('Counterparties (name, address)');
-  var pickRow = document.createElement('div');
-  pickRow.style.cssText = 'margin:0 0 4px';
-  pickRow.appendChild(smallBtn('Pick from Statistics', function () { pickCounterparties(); }));
-  panel.appendChild(pickRow);
-  for (var n = 1; n <= CP_COUNT; n++) {
-    (function (n) {
-      var row = document.createElement('div');
-      row.style.cssText = 'display:grid;grid-template-columns:34px 1fr 1fr;gap:6px;align-items:center;margin:0 0 4px;' + FONT;
-      var lab = document.createElement('span');
-      lab.textContent = 'CP ' + n;
-      lab.style.cssText = 'font-size:12px;color:#d1d5db';
-      row.appendChild(lab);
-      ['name', 'addr'].forEach(function (part) {
-        var box = document.createElement('input');
-        box.placeholder = part === 'name' ? 'Name' : 'Address';
-        box.style.cssText = boxStyle();
-        box.onchange = function () { box.value = tidy(box.value); save(); };
-        inputs[cpKey(n, part)] = box;
-        row.appendChild(box);
-      });
-      panel.appendChild(row);
-      /* Its other addresses (Sheet1 X:Z on its row) - shown when a copy gives it more than one. */
-      var oa = document.createElement('div');
-      oa.style.cssText = 'display:none;grid-template-columns:34px 1fr 1fr 1fr;gap:6px;align-items:center;margin:0 0 4px;' + FONT;
-      var oaLab = document.createElement('span');
-      oaLab.textContent = 'other';
-      oaLab.style.cssText = 'font-size:11px;color:#9ca3af';
-      oa.appendChild(oaLab);
-      [1, 2, 3].forEach(function (m) {
-        var box = document.createElement('input');
-        box.placeholder = 'Other address ' + m;
-        box.style.cssText = boxStyle();
-        box.onchange = function () { box.value = tidy(box.value); save(); };
-        inputs[cpKey(n, 'oa' + m)] = box;
-        oa.appendChild(box);
-      });
-      oaRows[n] = oa;
-      panel.appendChild(oa);
-    })(n);
-  }
-
   /* The last thing copied: where it went, and buttons to move it or undo it. */
   var capBox = document.createElement('div');
   capBox.style.cssText = 'display:none;margin:8px 0 0;padding:6px 8px;border-radius:6px;background:#374151;' + FONT + 'font-size:12px';
@@ -791,8 +737,8 @@
   capBox.appendChild(capBtns);
   panel.appendChild(capBox);
 
-  [['Counterparty', 'cpname'], ['CP address', 'cpaddr'], ['Customer name', 'name'], ['Address', 'address'],
-    ['Other address', 'oaddr'], ['Phone', 'phone'], ['Email', 'email'], ['Country', 'country']].forEach(function (b) {
+  [['Customer name', 'name'], ['Address', 'address'],
+    ['Country', 'country']].forEach(function (b) {
     capBtns.appendChild(smallBtn(b[0], function () { reassign(b[1]); }));
   });
   capBtns.appendChild(smallBtn('Undo', function () { undoCapture(); }));
@@ -865,7 +811,8 @@
       if (info.error) { save(); setStatus('Could not read the case details: ' + info.error); return false; }
       var a = info.address || {};
       setVal('alert', info.velocity);
-      setVal('name', info.customer);
+      var custRaw = tidy(info.customer);
+      setVal('name', customerClean(custRaw));
       setVal('address', a.full);
       setVal('country', a.country);
       setVal('progdesc', focal.programDescription);
@@ -874,18 +821,13 @@
       var missing = CASE_FIELDS.concat(CUST_FIELDS.slice(0, 3)).filter(function (f) { return !inputs[f[0]].value; })
         .map(function (f) { return f[1]; });
       var msg = 'Read case ' + id + (info.how ? ' (' + info.how + ')' : '') + '.' +
+        (custRaw && customerClean(custRaw) !== custRaw ? '\nCustomer name: code taken off ("' + custRaw + '").' : '') +
         (missing.length ? '\nNot found: ' + missing.join(', ') + ' - type them in if needed.' : '') +
-        (focal.error ? '\nProgram: ' + focal.error + '.' : ''), cpMsg = '';
-      var anyCp = false;
-      for (var n = 1; n <= CP_COUNT; n++) if (getVal(cpKey(n, 'name'))) anyCp = true;
-      if (!anyCp) {
-        setStatus(msg + '\nPicking counterparties from the Statistics report ... (a report can take a minute)');
-        cpMsg = await pickCounterparties(true);
-      }
+        (focal.error ? '\nProgram: ' + focal.error + '.' : '');
       state.read = id;
       save();
-      setStatus(msg + (cpMsg ? '\n' + cpMsg : '') + '\nCheck the fields and change anything (copies from ECM come in too), ' +
-        'then press Import to tool.');
+      setStatus(msg + '\nCheck the fields and change anything (copies from ECM come in too), then press Import to tool. ' +
+        'The tool picks the counterparties from the transaction file after the export.');
       return true;
     } catch (e) {
       delete reqPages[id];
@@ -1044,11 +986,15 @@
         if (kind !== 'skip') rowItems.push({ v: v, kind: kind, header: header, side: side, rk: k + ':' + side });
       });
       sideRow(rowItems, drcr);
-      /* names first, so each address finds the counterparty of its row */
-      items = items.concat(rowItems.filter(function (it) { return it.kind === 'cpname'; }),
-        rowItems.filter(function (it) { return it.kind !== 'cpname' && it.kind !== 'skip'; }));
+      /* The panel holds the customer's name, address and country; counterparties, phones, emails
+         and other addresses come from the transaction file in the tool. */
+      items = items.concat(rowItems.filter(function (it) { return /^(name|address|country|unknown)$/.test(it.kind); }));
     });
-    if (!items.length) { setStatus('That copy had nothing the tool needs (amounts, dates and IDs are left out).'); return; }
+    if (!items.length) {
+      setStatus('That copy had nothing the panel takes (it holds the case, the customer name, address and country; ' +
+        'counterparties, phones, emails and other addresses come from the transaction file in the tool).');
+      return;
+    }
     lastCapture = { items: items, placed: [], rows: lines.length };
     place(lastCapture);
   }
@@ -1113,42 +1059,23 @@
     if (!cut) return v;
     return out.join(' ').replace(/[\s\-.,:;\/]+$/, '') || v;
   }
+  /* A customer name without the reference code ECM puts at its end: last words of 5 or more
+     characters mixing letters and digits go ("Example Trading Co Ltd ZQ4B71K9X" -> "Example Trading
+     Co Ltd"); the first word always stays, and so does a word of digits only. */
+  function customerClean(name) {
+    var words = tidy(name).split(' ');
+    while (words.length > 1 && /^(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9]{5,}$/.test(words[words.length - 1])) words.pop();
+    return words.join(' ');
+  }
   /* For comparing merchants only: "AMAZON.COM" -> "AMAZON". */
   function noDomain(w) { return w.replace(/\.(CO\.UK|COM|NET|ORG|CO|IO|US)$/i, ''); }
-  /* A merchant key's first letter and its consonants, a letter repeated once: AMAZON, AMZON and
-     AMZN all give AMZN. */
-  function skeleton(k) {
-    var out = k.charAt(0), i, ch;
-    for (i = 1; i < k.length; i++) {
-      ch = k.charAt(i);
-      if ('AEIOUY'.indexOf(ch) < 0 && ch !== out.charAt(out.length - 1)) out += ch;
-    }
-    return out;
-  }
-  /* Two merchant keys that are spellings of one name (the same rule as the tool's EcmSimilarKey):
-     the same first letter, and the shorter (4 or more letters) begins the longer - AMAZ, AMAZO,
-     AMAZON MKTPL and AMAZON - or, vowels left out, one begins the other - AMZN, AMZON, AMAZON.
-     JOHN SMITH and JOAN SMITH stay apart. */
-  function similarKey(a, b) {
-    if (!a || !b) return false;
-    if (a === b) return true;
-    if (a.charAt(0) !== b.charAt(0)) return false;
-    var s = a.length <= b.length ? a : b, l = s === a ? b : a, ks = skeleton(a), kl = skeleton(b), x;
-    if (s.length >= 4 && l.indexOf(s) === 0) return true;
-    if (ks.length > kl.length) { x = ks; ks = kl; kl = x; }
-    return ks.length >= 4 && kl.indexOf(ks) === 0;
-  }
-  /* Keys grouped by spelling, biggest total first: key -> its group's key. */
-  function groupKeys(tot) {
-    var ks = Object.keys(tot).sort(function (a, b) { return tot[b] - tot[a]; }), out = {};
-    ks.forEach(function (k, i) {
-      var r = '';
-      for (var j = 0; j < i && !r; j++) if (similarKey(k, ks[j])) r = out[ks[j]];
-      out[k] = r || k;
-    });
-    return out;
-  }
-  function sideRow(row, drcr) {
+  /* A name's merchant: the name without its codes, and a key for comparing (AMAZON.COM = AMAZON). */
+  function merchantOf(name) {
+    var words = codeClean(name).split(/[\s*#]+/)
+      .map(function (w) { return w.replace(/^[^A-Za-z0-9&]+|[^A-Za-z0-9&.]+$/g, '').replace(/\.+$/, ''); }).filter(Boolean);
+    var shown = words.join(' ') || tidy(name);
+    return { key: words.map(noDomain).join('').toUpperCase().replace(/[^A-Z0-9&]/g, ''), name: shown };
+  }  function sideRow(row, drcr) {
     var has = {}, cust = '', custName = tidy(getVal('name'));
     row.forEach(function (it) { if (it.side) has[it.side] = true; });
     if (has.ben && has.org) {
@@ -1192,76 +1119,24 @@
     l = s === x ? y : x;
     return s.length >= 8 && l.indexOf(s) >= 0;
   }
-  /* The counterparty already in the panel that v is a spelling of (AMZN for Amazon...), or 0. */
-  function cpWithName(v) {
-    var k = merchantOf(v).key, e;
-    for (var n = 1; n <= CP_COUNT; n++) {
-      e = getVal(cpKey(n, 'name'));
-      if (e && similarKey(merchantOf(e).key, k)) return n;
-    }
-    return 0;
-  }
-  function cpHasAddr(n, v) {
-    return [cpKey(n, 'addr'), cpKey(n, 'oa1'), cpKey(n, 'oa2'), cpKey(n, 'oa3')].some(function (k) { return sameAddr(getVal(k), v); });
-  }
-  function custHasAddr(v) {
-    return ['address', 'oaddr1', 'oaddr2', 'oaddr3'].some(function (k) { return sameAddr(getVal(k), v); });
-  }
 
-  /* Puts each item of a capture in its field, remembering what was there (for Undo). A name
-     already among the counterparties is not added again; an address it already has is not
-     added again; another address of it goes to its other addresses. */
+  /* Puts each item of a capture in its field, remembering what was there (for Undo). An address
+     the customer already has is not added again. */
   function place(cap) {
-    var lastCp = 0, notes = [], cpOf = {}, dropped = {}, chosen = false, k;
-    /* Several rows copied when counterparties are already chosen (Pick from Statistics, or typed):
-       the rows give those counterparties their addresses; other names are listed, not added. */
-    for (k = 1; k <= CP_COUNT; k++) if (getVal(cpKey(k, 'name'))) chosen = true;
-    chosen = chosen && cap.rows > 1;
+    var notes = [];
     cap.placed = [];
     cap.items.forEach(function (it) {
-      var key = '', prev, n = 0;
-      if (it.rk && dropped[it.rk]) return;          /* the address of a name left out */
-      if (it.kind === 'cpname' && (n = cpWithName(it.v))) {
-        lastCp = n;
-        if (it.rk) cpOf[it.rk] = n;
-        notes.push('"' + it.v + '" - already Counterparty ' + n);
+      var key = '', prev;
+      if (it.kind === 'address' && getVal('address') && !sameAddr(getVal('address'), it.v)) {
+        notes.push('"' + it.v + '" - Customer Address is filled already (the tool adds other addresses from the transactions)');
         return;
       }
-      if (it.kind === 'cpname' && (chosen || !target('cpname'))) {
-        if (it.rk) dropped[it.rk] = true;
-        notes.push('"' + it.v + '" - not added (' + (chosen ? 'counterparties already chosen; copy its row alone to add it' :
-          'no free counterparty left') + ')');
-        return;
-      }
-      if (it.kind === 'cpaddr') {
-        n = (it.rk && cpOf[it.rk]) || lastCp;
-        if (n && cpHasAddr(n, it.v)) { notes.push('"' + it.v + '" - Counterparty ' + n + ' has it already'); return; }
-        if (n && getVal(cpKey(n, 'addr'))) {
-          key = [1, 2, 3].map(function (m) { return cpKey(n, 'oa' + m); }).filter(function (k) { return !getVal(k); })[0] || '';
-          if (!key) { notes.push('"' + it.v + '" - Counterparty ' + n + ' has no free other address'); return; }
-        }
-      }
-      if (it.kind === 'custaddr' && custHasAddr(it.v)) { notes.push('"' + it.v + '" - the customer has it already'); return; }
-      key = key || target(it.kind, n || lastCp);
+      key = target(it.kind);
       if (!key) { notes.push('"' + it.v + '" - ' + (it.kind === 'unknown' ? 'what is it? Pick below.' : 'no free ' + kindName(it.kind) + ' left')); return; }
       prev = getVal(key);
-      if ((key === 'phone' || key === 'email') && prev && prev.toLowerCase().indexOf(it.v.toLowerCase()) < 0) {
-        setVal(key, prev + '; ' + it.v);          /* several are kept, split by ; as the tool takes them */
-      } else {
-        setVal(key, it.kind === 'email' ? tidy(it.v, 'email') : it.kind === 'phone' ? tidy(it.v, 'phone') : it.v);
-      }
-      var shownAs = '';
-      if (/^c\dname$/.test(key)) {
-        lastCp = +key.charAt(1);
-        if (it.rk) cpOf[it.rk] = lastCp;
-        var clean = codeClean(it.v);
-        if (clean !== tidy(it.v)) {               /* codes around the name are taken off */
-          setVal(key, clean);
-          shownAs = ' as "' + clean + '" (code taken off)';
-        }
-      }
+      setVal(key, key === 'name' ? customerClean(it.v) : it.v);
       cap.placed.push({ key: key, prev: prev });
-      notes.push('"' + it.v + '" -> ' + keyName(key) + shownAs + (it.header ? '  (from "' + it.header + '")' : ''));
+      notes.push('"' + it.v + '" -> ' + keyName(key) + (it.header ? '  (from "' + it.header + '")' : ''));
     });
     save();
     /* The same line for many rows is shown once, with how many times. */
@@ -1273,39 +1148,12 @@
     setStatus(cap.placed.length ? 'Taken in. Wrong field? Pick the right one below, or Undo.' : 'Pick what it is below.');
   }
   /* The field a kind of value goes to: the first free one of its kind. */
-  function target(kind, lastCp) {
-    var n;
-    switch (kind) {
-      case 'cpname':
-        for (n = 1; n <= CP_COUNT; n++) if (!getVal(cpKey(n, 'name'))) return cpKey(n, 'name');
-        return '';
-      case 'cpaddr':
-        if (lastCp && !getVal(cpKey(lastCp, 'addr'))) return cpKey(lastCp, 'addr');
-        for (n = 1; n <= CP_COUNT; n++) if (getVal(cpKey(n, 'name')) && !getVal(cpKey(n, 'addr'))) return cpKey(n, 'addr');
-        for (n = 1; n <= CP_COUNT; n++) if (!getVal(cpKey(n, 'addr'))) return cpKey(n, 'addr');
-        return '';
-      case 'address':
-        if (!getVal('address')) return 'address';
-        return target('oaddr');
-      case 'oaddr':
-      case 'custaddr':
-        for (n = 1; n <= 3; n++) if (!getVal('oaddr' + n)) return 'oaddr' + n;
-        return '';
-      case 'name': return 'name';
-      case 'phone': return 'phone';
-      case 'email': return 'email';
-      case 'country': return 'country';
-    }
-    return '';
+  function target(kind) {
+    return { name: 'name', address: 'address', country: 'country' }[kind] || '';
   }
-  function kindName(kind) {
-    return { cpname: 'counterparty', cpaddr: 'counterparty address', address: 'address', oaddr: 'other address',
-      custaddr: 'other address' }[kind] || kind;
-  }
+  function kindName(kind) { return kind; }
   function keyName(key) {
-    var m = /^c(\d)(name|addr|oa(\d))$/.exec(key), f;
-    if (m) return 'Counterparty ' + m[1] + (m[2] === 'addr' ? ' address' : m[3] ? ' other address ' + m[3] : '');
-    f = CASE_FIELDS.concat(CUST_FIELDS).filter(function (x) { return x[0] === key; })[0];
+    var f = CASE_FIELDS.concat(CUST_FIELDS).filter(function (x) { return x[0] === key; })[0];
     return f ? f[1] : key;
   }
   function undoCapture(silent) {
@@ -1336,7 +1184,7 @@
         'border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.35);display:flex;flex-direction:column;overflow:hidden;' + FONT;
       var bar = document.createElement('div');
       bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:6px 10px;background:#1f2937;color:#f9fafb;' + FONT;
-      bar.innerHTML = '<span style="font-size:12px">Statistics - select counterparties and press Ctrl+C; they go into the panel</span>';
+      bar.innerHTML = '<span style="font-size:12px">Statistics - copies (Ctrl+C) of the customer\'s name, address or country go into the panel</span>';
       var x = smallBtn('Close', function () { closeStats(); });
       bar.appendChild(x);
       statsFrame = document.createElement('iframe');
@@ -1350,149 +1198,18 @@
     }
     statsWrap.style.display = 'flex';
     statsFrame.src = STAT_BASE + id;
-    setStatus('Statistics for case ' + id + ' is open on the left. Select counterparty names (one, or a column of them) and press Ctrl+C.');
+    setStatus('Statistics for case ' + id + ' is open on the left. Counterparties, phones, emails and other addresses come ' +
+      'from the transaction file in the tool; a copy of the customer\'s name, address or country goes into the panel.');
   }
   function closeStats() { if (statsWrap) statsWrap.style.display = 'none'; }
-
-  /* ---- Counterparties picked from the Statistics report the way the tool's own sampling
-     (modCPSample) picks them: the top counterparty of each alert rule (Alert Information) by its
-     total debit and credit value, rules in order of that value, at most 5; fewer than 3 is
-     topped up with the highest values left. Names that differ only in reference codes (words with
-     digits), punctuation or spacing count as one merchant, written as the merchant part. */
-  function money(s) {
-    var v = clean(s), neg = /^\(.*\)$|^-/.test(v), n = parseFloat(v.replace(/[^\d.]/g, ''));
-    return isNaN(n) ? 0 : Math.abs(neg ? -n : n);
-  }
-  function merchantOf(name) {
-    var words = codeClean(name).split(/[\s*#]+/)
-      .map(function (w) { return w.replace(/^[^A-Za-z0-9&]+|[^A-Za-z0-9&.]+$/g, '').replace(/\.+$/, ''); }).filter(Boolean);
-    var shown = words.join(' ') || tidy(name);
-    return { key: words.map(noDomain).join('').toUpperCase().replace(/[^A-Z0-9&]/g, ''), name: shown };
-  }
-  function statsCounterpartyRows(id) {
-    var found = null;
-    function findTable(d) {
-      var hit = null;
-      Array.prototype.some.call(d.querySelectorAll('table'), function (tb) {
-        if (tb.querySelector('table')) return false;
-        var hr = headerRowFor(tb, null);
-        if (hr && hr.closest('table') === tb && /counter\s*party\s*name/i.test(hr.textContent)) { hit = tb; return true; }
-        return false;
-      });
-      return hit;
-    }
-    return withFrame(STAT_BASE + id, function (d) {
-      return d.body ? findTable(d) : null;
-    }, function (d, tb) {
-      if (!d) return { error: tb === 'page did not finish loading' ? 'no counterparty table appeared in the Statistics report' : tb };
-      var grid = tableGrid(tb), hr = headerRowFor(tb, null), hi = hr.rowIndex, heads = grid[hi] || [], cols = {}, c, rows = [], r;
-      for (c = 0; c < heads.length; c++) {
-        var h = heads[c] ? clean(heads[c].textContent) : '';
-        if (/alert information/i.test(h) && cols.alert == null) cols.alert = c;
-        if (/counter\s*party\s*name/i.test(h) && cols.name == null) cols.name = c;
-        if (/value/i.test(h) && /debit/i.test(h) && cols.dr == null) cols.dr = c;
-        if (/value/i.test(h) && /credit/i.test(h) && cols.cr == null) cols.cr = c;
-      }
-      if (cols.name == null) return { error: 'the counterparty table had no CounterParty Name column' };
-      function at(row, col) { return col != null && grid[row] && grid[row][col] ? clean(grid[row][col].textContent) : ''; }
-      for (r = hi + 1; r < grid.length; r++) {
-        var nm = at(r, cols.name);
-        if (!nm || /^total\b/i.test(nm) || /counter\s*party\s*name/i.test(nm)) continue;
-        rows.push({ alert: at(r, cols.alert), name: nm, value: money(at(r, cols.dr)) + money(at(r, cols.cr)) });
-      }
-      return { rows: rows };
-    });
-  }
-  /* auto: run by Read case on an empty panel - no question, and a one-line result returned for
-     its status instead of the status being set here. */
-  async function pickCounterparties(auto) {
-    var id = currentId(), n;
-    var done = function (text) { if (!auto) setStatus(text); return text; };
-    if (!id) return done('Type the ECM ID first.');
-    if (!auto) setStatus('Reading the Statistics report for case ' + id + ' ... (a report can take a minute)');
-    var res;
-    try { res = await statsCounterpartyRows(id); } catch (e) {
-      if (e.message === 'LOGIN' && auto) throw e;
-      return done(e.message === 'LOGIN' ? 'ECM sent you to the login page - log in again.' :
-        'Counterparties: could not read Statistics (' + e.message + ') - the tool picks them after the export.');
-    }
-    if (res.error) return done('Counterparties: not picked (' + res.error + ') - the tool picks them after the export.');
-    /* Spellings of one counterparty (AMAZON, AMAZ, AMZN, AMZON...) are one: amounts added, and its
-       name is the spelling with the most. */
-    var rows = [], keyTot = {};
-    res.rows.forEach(function (r) {
-      var m = merchantOf(r.name);
-      if (!m.key) return;
-      rows.push({ g: r.alert || '(no rule)', key: m.key, name: m.name, raw: tidy(r.name), v: r.value });
-      keyTot[m.key] = (keyTot[m.key] || 0) + r.value;
-    });
-    var grp = groupKeys(keyTot), groups = {}, totals = {}, names = {}, bySpelling = {};
-    rows.forEach(function (r) {
-      var k = grp[r.key];
-      groups[r.g] = groups[r.g] || {};
-      groups[r.g][k] = (groups[r.g][k] || 0) + r.v;
-      totals[k] = (totals[k] || 0) + r.v;
-      bySpelling[k] = bySpelling[k] || {};
-      bySpelling[k][r.name] = (bySpelling[k][r.name] || 0) + r.v;
-    });
-    Object.keys(bySpelling).forEach(function (k) {
-      names[k] = Object.keys(bySpelling[k]).sort(function (a, b) { return bySpelling[k][b] - bySpelling[k][a]; })[0];
-    });
-    var alsoAs = function (k) {
-      var more = Object.keys(bySpelling[k]).filter(function (s) { return s.toUpperCase() !== names[k].toUpperCase(); });
-      return more.length ? ' - also as ' + more.slice(0, 3).join(', ') + (more.length > 3 ? ' and ' + (more.length - 3) + ' more' : '') : '';
-    };
-    var tops = Object.keys(groups).map(function (g) {
-      var best = null;
-      Object.keys(groups[g]).forEach(function (k) { if (best === null || groups[g][k] > groups[g][best]) best = k; });
-      return { g: g, k: best, v: groups[g][best] };
-    }).sort(function (a, b) { return b.v - a.v; });
-    var picked = [], why = {};
-    tops.forEach(function (t) {
-      if (picked.length < CP_COUNT && picked.indexOf(t.k) < 0) { picked.push(t.k); why[t.k] = 'top of ' + t.g; }
-    });
-    Object.keys(totals).sort(function (a, b) { return totals[b] - totals[a]; }).forEach(function (k) {
-      if (picked.length < 3 && picked.indexOf(k) < 0) { picked.push(k); why[k] = 'next highest'; }
-    });
-    picked.sort(function (a, b) { return totals[b] - totals[a]; });   /* by dollar value */
-    /* The report lists the alerted transactions' counterparties only: when it has fewer than 3, the
-       tool adds the top non-alerted ones by dollar value after the export. */
-    var short = picked.length < 3 ? '\nOnly ' + picked.length + ' counterpart' + (picked.length === 1 ? 'y' : 'ies') +
-      ' in the alerted transactions - the tool adds the top non-alerted one' + (picked.length === 2 ? '' : 's') +
-      ' by dollar value after the export, and sorts them by dollar value.' : '';
-    if (!picked.length) return done('Counterparties: the Statistics report listed none - the tool picks them after the export.');
-    var placed = [], fmt = function (v) { return v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-    for (n = 1; n <= CP_COUNT; n++) {
-      ['name', 'addr', 'oa1', 'oa2', 'oa3'].forEach(function (part) {
-        var key = cpKey(n, part);
-        placed.push({ key: key, prev: getVal(key) });
-        inputs[key].value = '';
-      });
-    }
-    picked.forEach(function (k, i) { setVal(cpKey(i + 1, 'name'), names[k]); });
-    save();
-    lastCapture = { items: [], placed: placed };
-    var others = Object.keys(totals).filter(function (k) { return picked.indexOf(k) < 0; })
-      .sort(function (a, b) { return totals[b] - totals[a]; });
-    capText.textContent = 'Picked from Statistics (top counterparty of each alert rule, by debit + credit value):\n' +
-      picked.map(function (k, i) { return (i + 1) + '. ' + names[k] + ' - ' + fmt(totals[k]) + ' (' + why[k] + ')' + alsoAs(k); }).join('\n') +
-      (others.length ? '\nNot picked: ' + others.slice(0, 8).map(function (k) { return names[k] + ' ' + fmt(totals[k]); }).join('; ') +
-        (others.length > 8 ? '; and ' + (others.length - 8) + ' more' : '') : '');
-    capBox.style.display = 'block';
-    return done(auto ? 'Counterparties: ' + picked.length + ' picked from Statistics (list below).' + short :
-      'Counterparties filled from Statistics. Change any by typing, or copy others from the Statistics page. Undo puts back what was there.' + short);
-  }
 
   /* ---- The case on one line, as the tool takes it: every field, the transaction file's name when
      there is one; a code still on a counterparty name is taken off first. */
   function buildPayload(auto) {
-    var cleaned = [], n, key, v, c;
-    for (n = 1; n <= CP_COUNT; n++) {
-      key = cpKey(n, 'name');
-      v = tidy(getVal(key));
-      c = codeClean(v);
-      if (v && c !== v) { setVal(key, c); cleaned.push('"' + v + '" -> "' + c + '"'); }
-    }
+    var cleaned = [], v, c;
+    v = tidy(getVal('name'));
+    c = customerClean(v);
+    if (v && c !== v) { setVal('name', c); cleaned.push('"' + v + '" -> "' + c + '"'); }
     if (cleaned.length) save();
     var pairs = allKeys().map(function (k) { return k + '=' + tidy(getVal(k), kindOfKey(k)); });
     if (state.trx != null) pairs.push('trx=' + state.trx, 'trxat=' + (state.trxAt || ''));
