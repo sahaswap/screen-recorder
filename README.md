@@ -123,9 +123,10 @@ favorite made before 2026-11-28 is the old panel: make it again from the new fil
 2. **Import to tool** takes the panel as it is then (it reads first only if Read case wasn't
    pressed for this ID), saves the case's transaction file (Export Transactions on the Statistics
    page, the page's own dates) to Downloads as `<ECM ID>_<Velocity Alert ID>_<file name>`, then the
-   case itself as `<ECM ID>_AMLTOOL.txt`, and puts the case on the clipboard too. **The open tool
-   takes it in by itself** within about 5 seconds and comes to the front - no Ctrl+V: it fills
-   Sheet1, makes the case folder (`<Desktop>\<ECM>\Transaction Files`
+   case itself as `<ECM ID>_AMLTOOL.txt`; the case also goes on the clipboard the moment you click
+   (so it gets there even when the browser holds back a download). **The open tool takes it in by
+   itself** within about 5 seconds and comes to the front - no Ctrl+V; it waits there for the
+   transaction file if that is still downloading. It fills Sheet1, makes the case folder (`<Desktop>\<ECM>\Transaction Files`
    and `\Pivot`), puts the file in Transaction Files (unzipped from a .zip), exports it as **EN
    Network** (no picker, no "complete" message), then fills from the exported transactions: the
    counterparties if Sheet1 has none (the panel's are used when it sent some), each counterparty's
@@ -133,10 +134,12 @@ favorite made before 2026-11-28 is the old panel: make it again from the new fil
    (X14:Z14). One summary box shows at the end - when the panel sent counterparties, it also lists
    any the export's sampling rule would pick that Sheet1 doesn't have. If Sheet1 holds another
    case, it asks first.
-   - The tool must be open (it watches Downloads and the clipboard while it is: Module2
-     `EcmWatchStart`, started when the workbook opens and by Ctrl+V; a case sent more than 30
-     minutes ago is left alone; the same case is taken in once). Needs Module2 and Module9 from the
-     beta-3.6-modules repo (2026-11-29 or later) - after importing them, close and reopen the tool.
+   - The tool must be open (it watches the download folders and the clipboard while it is: Module2
+     `EcmWatchStart`, started when the workbook opens, by Ctrl+V and when a name is typed on Sheet1;
+     a case sent more than 30 minutes ago is left alone; the same case is taken in once). Nothing
+     after 15 seconds? In the tool press Alt+F8 > **EcmWatchStatus**: it starts the watcher and says
+     where it looks and what it finds. Needs Module2 and Module9 from the beta-3.6-modules repo
+     (2026-11-29 or later) - after importing them, compile, then close and reopen the tool.
    - The first time, the browser may ask to let the site download multiple files: allow it.
      Nothing after 15 seconds? **Copy to tool (Ctrl+V)** copies the same case for the tool's
      Ctrl+V.

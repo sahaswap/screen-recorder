@@ -29,7 +29,7 @@
 (function () {
   if (document.getElementById('__ecmToTool')) return;
 
-  var VERSION = '2026-11-29';
+  var VERSION = '2026-11-29b';
   var REQ_BASE = location.origin + '/ECM/Case/Requirements.aspx?caseid=';
   var STAT_BASE = location.origin + '/ECM/Case/Statistics.aspx?caseid=';
   /* Focal Entity info tab; the second address is tried if the first does not answer. */
@@ -955,6 +955,13 @@
       if (state.ecm !== id || state.read !== id) { if (!(await readCase())) return; }
       var at = stampOf(new Date()), name = '';
       exportNote = '';
+      /* The case on the clipboard straight away, while the click still lets the page copy - the
+         tool's watcher takes it in within seconds and waits there for the transaction file (it
+         looks for the newest download, its name not known yet). */
+      state.trx = '';
+      state.trxAt = at;
+      save();
+      copyText(buildPayload(true).text, function () {});
       setStatus('Case ' + id + ': getting its transaction file from the Statistics page (Export Transactions) ... ' +
         '(a minute or two at most)');
       var ex = await getExport(id), vel = tidy(getVal('alert'));
@@ -984,8 +991,8 @@
           (name ? 'Transaction file: ' + name + '\n' : 'Transaction file: downloading under ECM\'s own name.\n') + exportNote +
           'The open tool takes it in within a few seconds and comes to the front: fills Sheet1, makes the case folder, ' +
           'puts the file in, exports it (EN Network) and fills the counterparties and addresses - change anything after. ' +
-          'Its summary shows when done.\nNothing after 15 seconds? Is the tool open with the new Module2? Then click ' +
-          'Copy to tool (Ctrl+V) and press Ctrl+V in the tool.' + p.codeNote);
+          'Its summary shows when done.\nNothing after 15 seconds? In the tool press Alt+F8 > EcmWatchStatus (it starts ' +
+          'the watcher and says what it sees), or click Copy to tool (Ctrl+V) and press Ctrl+V in the tool.' + p.codeNote);
       });
     } catch (e) {
       setStatus(e.message === 'LOGIN' ? 'ECM sent you to the login page - log in again, then press Import to tool.' :
@@ -1448,9 +1455,6 @@
     var id = currentId(), n;
     var done = function (text) { if (!auto) setStatus(text); return text; };
     if (!id) return done('Type the ECM ID first.');
-    var have = false;
-    for (n = 1; n <= CP_COUNT; n++) if (getVal(cpKey(n, 'name')) || getVal(cpKey(n, 'addr'))) have = true;
-    if (have && !auto && !window.confirm('Replace the counterparties in the panel with the ones picked from Statistics?')) return '';
     if (!auto) setStatus('Reading the Statistics report for case ' + id + ' ... (a report can take a minute)');
     var res;
     try { res = await statsCounterpartyRows(id); } catch (e) {
