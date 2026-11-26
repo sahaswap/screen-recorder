@@ -29,7 +29,7 @@
 (function () {
   if (document.getElementById('__ecmToTool')) return;
 
-  var VERSION = '2026-11-28b';
+  var VERSION = '2026-11-29';
   var REQ_BASE = location.origin + '/ECM/Case/Requirements.aspx?caseid=';
   var STAT_BASE = location.origin + '/ECM/Case/Statistics.aspx?caseid=';
   /* Focal Entity info tab; the second address is tried if the first does not answer. */
@@ -974,15 +974,19 @@
       state.trx = name;
       state.trxAt = at;
       save();
-      var p = buildPayload();
+      var p = buildPayload(true);
       await sleep(800);                 /* the transaction file first */
       saveBlob(new Blob([p.text], { type: 'text/plain;charset=utf-8' }), id + '_AMLTOOL.txt');
-      setStatus('Case ' + id + ' sent to the tool.\n' + (name ? 'Transaction file: ' + name + '\n' :
-        'Transaction file: downloading under ECM\'s own name.\n') + exportNote +
-        'The open tool takes it in from Downloads within a few seconds: fills Sheet1, makes the case folder, puts ' +
-        'the file in, exports it (EN Network) and fills the counterparties and addresses - its summary shows when done.\n' +
-        'Nothing after 15 seconds? Let this site download multiple files (the browser may ask), or click Copy to tool ' +
-        'and press Ctrl+V in the tool.' + p.codeNote);
+      /* The same case on the clipboard as well: the tool's watcher takes it from there when the
+         browser held back the second download. */
+      copyText(p.text, function (copied) {
+        setStatus('Case ' + id + ' sent to the tool' + (copied ? ' (as a file in Downloads and on the clipboard)' : '') + '.\n' +
+          (name ? 'Transaction file: ' + name + '\n' : 'Transaction file: downloading under ECM\'s own name.\n') + exportNote +
+          'The open tool takes it in within a few seconds and comes to the front: fills Sheet1, makes the case folder, ' +
+          'puts the file in, exports it (EN Network) and fills the counterparties and addresses - change anything after. ' +
+          'Its summary shows when done.\nNothing after 15 seconds? Is the tool open with the new Module2? Then click ' +
+          'Copy to tool (Ctrl+V) and press Ctrl+V in the tool.' + p.codeNote);
+      });
     } catch (e) {
       setStatus(e.message === 'LOGIN' ? 'ECM sent you to the login page - log in again, then press Import to tool.' :
         'Import stopped: ' + e.message);
@@ -1493,6 +1497,12 @@
     Object.keys(totals).sort(function (a, b) { return totals[b] - totals[a]; }).forEach(function (k) {
       if (picked.length < 3 && picked.indexOf(k) < 0) { picked.push(k); why[k] = 'next highest'; }
     });
+    picked.sort(function (a, b) { return totals[b] - totals[a]; });   /* by dollar value */
+    /* The report lists the alerted transactions' counterparties only: when it has fewer than 3, the
+       tool adds the top non-alerted ones by dollar value after the export. */
+    var short = picked.length < 3 ? '\nOnly ' + picked.length + ' counterpart' + (picked.length === 1 ? 'y' : 'ies') +
+      ' in the alerted transactions - the tool adds the top non-alerted one' + (picked.length === 2 ? '' : 's') +
+      ' by dollar value after the export, and sorts them by dollar value.' : '';
     if (!picked.length) return done('Counterparties: the Statistics report listed none - the tool picks them after the export.');
     var placed = [], fmt = function (v) { return v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
     for (n = 1; n <= CP_COUNT; n++) {
@@ -1515,13 +1525,13 @@
       (others.length ? '\nNot picked: ' + others.slice(0, 8).map(function (k) { return names[k] + ' ' + fmt(totals[k]); }).join('; ') +
         (others.length > 8 ? '; and ' + (others.length - 8) + ' more' : '') : '');
     capBox.style.display = 'block';
-    return done(auto ? 'Counterparties: ' + picked.length + ' picked from Statistics (list below).' :
-      'Counterparties filled from Statistics. Change any by typing, or copy others from the Statistics page. Undo puts back what was there.');
+    return done(auto ? 'Counterparties: ' + picked.length + ' picked from Statistics (list below).' + short :
+      'Counterparties filled from Statistics. Change any by typing, or copy others from the Statistics page. Undo puts back what was there.' + short);
   }
 
   /* ---- The case on one line, as the tool takes it: every field, the transaction file's name when
      there is one; a code still on a counterparty name is taken off first (unless kept). */
-  function buildPayload() {
+  function buildPayload(auto) {
     var cleaned = [], n, key, v, c;
     for (n = 1; n <= CP_COUNT; n++) {
       key = cpKey(n, 'name');
@@ -1532,6 +1542,7 @@
     if (cleaned.length) save();
     var pairs = allKeys().map(function (k) { return k + '=' + tidy(getVal(k), kindOfKey(k)); });
     if (state.trx != null) pairs.push('trx=' + state.trx, 'trxat=' + (state.trxAt || ''));
+    if (auto) pairs.push('auto=1');                /* for the tool's watcher: Import to tool sent it */
     return { text: MARK + SEP + pairs.join(SEP), codeNote: cleaned.length ? '\nCode taken off: ' + cleaned.join('; ') + '.' : '' };
   }
   /* ---- Copy to tool: the same case on the clipboard, for the tool's Ctrl+V. */

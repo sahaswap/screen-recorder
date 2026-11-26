@@ -123,8 +123,9 @@ favorite made before 2026-11-28 is the old panel: make it again from the new fil
 2. **Import to tool** takes the panel as it is then (it reads first only if Read case wasn't
    pressed for this ID), saves the case's transaction file (Export Transactions on the Statistics
    page, the page's own dates) to Downloads as `<ECM ID>_<Velocity Alert ID>_<file name>`, then the
-   case itself as `<ECM ID>_AMLTOOL.txt`. **The open tool takes it in by itself** within about 5
-   seconds - no Ctrl+V: it fills Sheet1, makes the case folder (`<Desktop>\<ECM>\Transaction Files`
+   case itself as `<ECM ID>_AMLTOOL.txt`, and puts the case on the clipboard too. **The open tool
+   takes it in by itself** within about 5 seconds and comes to the front - no Ctrl+V: it fills
+   Sheet1, makes the case folder (`<Desktop>\<ECM>\Transaction Files`
    and `\Pivot`), puts the file in Transaction Files (unzipped from a .zip), exports it as **EN
    Network** (no picker, no "complete" message), then fills from the exported transactions: the
    counterparties if Sheet1 has none (the panel's are used when it sent some), each counterparty's
@@ -132,9 +133,10 @@ favorite made before 2026-11-28 is the old panel: make it again from the new fil
    (X14:Z14). One summary box shows at the end - when the panel sent counterparties, it also lists
    any the export's sampling rule would pick that Sheet1 doesn't have. If Sheet1 holds another
    case, it asks first.
-   - The tool must be open (it watches Downloads while it is: Module2 `EcmWatchStart`, started
-     when the workbook opens and by Ctrl+V; a case file older than 30 minutes is left alone). Needs
-     Module2 and Module9 from the beta-3.6-modules repo (2026-11-28 or later).
+   - The tool must be open (it watches Downloads and the clipboard while it is: Module2
+     `EcmWatchStart`, started when the workbook opens and by Ctrl+V; a case sent more than 30
+     minutes ago is left alone; the same case is taken in once). Needs Module2 and Module9 from the
+     beta-3.6-modules repo (2026-11-29 or later) - after importing them, close and reopen the tool.
    - The first time, the browser may ask to let the site download multiple files: allow it.
      Nothing after 15 seconds? **Copy to tool (Ctrl+V)** copies the same case for the tool's
      Ctrl+V.
@@ -150,7 +152,10 @@ favorite made before 2026-11-28 is the old panel: make it again from the new fil
 
 - **Pick from Statistics** (Read case does it on an empty panel) fills CP 1-5 from the Statistics
   report's counterparty summary by the tool's sampling rule: the top counterparty of each Alert
-  Information group by debit + credit value, at most 5, topped up to 3.
+  Information group by debit + credit value, at most 5, topped up to 3, sorted by dollar value.
+  The report lists the alerted transactions only: when they have fewer than 3 counterparties (one
+  Amazon, say), the panel says so and the tool adds the top non-alerted ones by dollar value after
+  the export, then sorts the three by dollar value.
 - **Spellings of one name are one counterparty** - `AMAZON.COM*MK1234`, `AMZN Mktp US*RT4X9`,
   `AMAZ`, `AMAZO`, `AMZON`, `Amazon.QXZKWPRTB`, `AMAZON MKTPL` - for every name, not just Amazon:
   their amounts are added, the name used is the spelling with the most, and the list says what
