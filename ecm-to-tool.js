@@ -20,7 +20,7 @@
 (function () {
   if (document.getElementById('__ecmToTool')) return;
 
-  var VERSION = '2026-11-26b';
+  var VERSION = '2026-11-26c';
   var REQ_BASE = location.origin + '/ECM/Case/Requirements.aspx?caseid=';
   var STAT_BASE = location.origin + '/ECM/Case/Statistics.aspx?caseid=';
   /* Focal Entity info tab; the second address is tried if the first does not answer. */
@@ -355,7 +355,8 @@
     if (/e-?mail/.test(h) || EMAIL_RX.test(v)) return 'email';
     if (/phone|mobile|\btel\b|telephone|contact (no|number)/.test(h)) return 'phone';
     if (/address|street|city|zip|postal/.test(h)) return cp ? 'cpaddr' : 'address';
-    if (/amount|total|sum|count|date|time|\bid\b|number|\bno\b|reference|status|type|currency|balance|%|rule|score/.test(h)) return 'skip';
+    /* Whole words: "count" must not catch "Counterparty". */
+    if (/\b(amount|amt|total|sum|count|date|time|id|number|no|ref|reference|status|type|currency|balance|rule|score)\b|%/.test(h)) return 'skip';
     if (cp) return 'cpname';
     if (/customer|account name|client|focal/.test(h) && /name/.test(h)) return 'name';
     if (/country/.test(h)) return 'country';
@@ -377,15 +378,31 @@
     if (table.tHead && table.tHead.rows.length) headRow = table.tHead.rows[table.tHead.rows.length - 1];
     if (!headRow && table.rows.length && table.rows[0] !== row && table.rows[0].querySelector('th')) headRow = table.rows[0];
     if (!headRow) {
-      /* A grid with its header in a table of its own just before the rows (fixed headers). */
-      for (host = table.parentElement, k = 0; host && k < 4 && !found; host = host.parentElement, k++) {
+      /* A grid with fixed headers: its header table sits just before the rows' own block,
+         inside the same grid (two levels up at most), with as many columns. */
+      for (host = table.parentElement, k = 0; host && k < 2 && !found; host = host.parentElement, k++) {
         tables = host.querySelectorAll('table');
         for (i = 0; i < tables.length && tables[i] !== table; i++) {
           t = tables[i];
-          if (t.rows.length && t.rows[t.rows.length - 1].querySelector('th') && !t.contains(table)) found = t;
+          if (t.rows.length && t.rows[t.rows.length - 1].querySelector('th') && !t.contains(table) &&
+              rowWidth(t.rows[t.rows.length - 1]) === rowWidth(table.rows[0])) found = t;
         }
       }
       if (found) headRow = found.rows[found.rows.length - 1];
+    }
+    if (!headRow) {
+      /* A report table (Report Viewer / SSRS): its header is the first row with two or more
+         filled cells, all words - not numbers, amounts or dates. */
+      for (i = 0; i < table.rows.length && !headRow; i++) {
+        var filled = 0, wordy = true;
+        Array.prototype.forEach.call(table.rows[i].cells, function (cl) {
+          var v = clean(cl.textContent);
+          if (!v) return;
+          filled++;
+          if (looksAmount(v) || looksDate(v) || looksCount(v) || looksId(v)) wordy = false;
+        });
+        if (filled >= 2) { if (wordy && table.rows[i] !== row) headRow = table.rows[i]; break; }
+      }
     }
     if (!headRow) return '';
     for (h = headRow.firstElementChild; h; h = h.nextElementSibling) {
@@ -393,6 +410,11 @@
       pos += h.colSpan || 1;
     }
     return '';
+  }
+  function rowWidth(r) {
+    var w = 0;
+    if (r) Array.prototype.forEach.call(r.cells, function (c) { w += c.colSpan || 1; });
+    return w;
   }
   function fieldLabel(el) {
     var doc = el.ownerDocument, id = el.id || '', m = /^(.*?lvwRequirementDetails_\d+_)\D.*?_(\d+)$/.exec(id), lab, a, k, l;

@@ -18,7 +18,7 @@
 (function () {
   if (document.getElementById('__ecmPageMap')) return;
 
-  var VERSION = '2026-11-26b';
+  var VERSION = '2026-11-26c';
   var PAGE_TIMEOUT_MS = 90000;
   var SETTLE_MS = 2000;          /* after a page has loaded, time for its own scripts to fill it */
   var FRAME_CSS = 'position:fixed;left:-10000px;top:0;width:1400px;height:900px;border:0;opacity:0;pointer-events:none';
@@ -166,14 +166,33 @@
     var t, i, tables, host, k, found = null;
     if (table.tHead && table.tHead.rows.length) return table.tHead.rows[table.tHead.rows.length - 1];
     if (table.rows.length && table.rows[0].querySelector('th')) return table.rows[0];
-    for (host = table.parentElement, k = 0; host && k < 4 && !found; host = host.parentElement, k++) {
+    /* A grid with fixed headers: its header table sits just before the rows' own block, inside
+       the same grid (two levels up at most), with as many columns. */
+    for (host = table.parentElement, k = 0; host && k < 2 && !found; host = host.parentElement, k++) {
       tables = host.querySelectorAll('table');
       for (i = 0; i < tables.length && tables[i] !== table; i++) {
         t = tables[i];
-        if (t.rows.length && t.rows[t.rows.length - 1].querySelector('th') && !t.contains(table)) found = t;
+        if (t.rows.length && t.rows[t.rows.length - 1].querySelector('th') && !t.contains(table) &&
+            rowWidth(t.rows[t.rows.length - 1]) === rowWidth(table.rows[0])) found = t;
       }
     }
-    return found ? found.rows[found.rows.length - 1] : null;
+    if (found) return found.rows[found.rows.length - 1];
+    /* Report tables (Report Viewer / SSRS) draw their header as ordinary cells: the first row
+       with two or more filled cells, all of them words rather than numbers, amounts or dates. */
+    for (i = 0; i < table.rows.length; i++) {
+      var r = table.rows[i], filled = 0, wordy = true;
+      Array.prototype.forEach.call(r.cells, function (c) {
+        var k = kindOf(c.textContent);
+        if (k !== 'empty') { filled++; if (k !== 'text') wordy = false; }
+      });
+      if (filled >= 2) return wordy ? r : null;
+    }
+    return null;
+  }
+  function rowWidth(r) {
+    var w = 0;
+    if (r) Array.prototype.forEach.call(r.cells, function (c) { w += c.colSpan || 1; });
+    return w;
   }
   function headingBefore(el) {
     var all = el.ownerDocument.querySelectorAll('h1,h2,h3,h4,h5,legend,caption,.box-title,.panel-title,.card-title,.modal-title'), best = '';
@@ -205,12 +224,16 @@
     var list = [];
     Array.prototype.forEach.call(doc.querySelectorAll('table'), function (table) {
       if (table.querySelector('table')) return;                          /* a layout table around others */
-      var head = headerRowOf(table), names = [], h, c;
-      var body = Array.prototype.filter.call(table.rows, function (r) { return r !== head && !r.querySelector('th') && r.cells.length > 1; });
+      var head = headerRowOf(table), names = [], h, c, headAt = head && head.parentElement && table.contains(head) ? head.rowIndex : -1;
+      var body = Array.prototype.filter.call(table.rows, function (r) {
+        return r !== head && r.rowIndex > headAt && !r.querySelector('th') && r.cells.length > 1;
+      });
       if (!body.length || (!head && body.length < 2)) return;
       if (head) for (h = head.firstElementChild; h; h = h.nextElementSibling) {
         for (c = 0; c < (h.colSpan || 1); c++) names.push(short(h.textContent, 30));
       }
+      /* A date picker's calendar (S M T W T F S), not data. */
+      if (names.length >= 7 && names.every(function (n) { return n.length <= 2; })) return;
       var vis = shown(table);
       list.push({ shown: vis, rows: ['  Table' + (table.id ? ' id="' + mask(table.id) + '"' : '') +
         (headingBefore(table) ? ' under "' + headingBefore(table) + '"' : '') + ': ' + body.length + ' row(s)' + (vis ? '' : '   (hidden)')]
