@@ -111,61 +111,94 @@ If the session expires, it stops and asks you to log in again.
 ## 4. ecm-to-tool.js - one case into the AML tool
 
 A floating panel on an ECM case page (a favorite made from `ecm-to-tool-bookmarklet.txt`, or
-paste the file into the Console). The ECM ID comes from the page's address; on other pages type
-it and press **Read**. Drag it by its title.
+paste the file into the Console). Drag it by its title. The panel's title shows its version - a
+favorite made before 2026-11-28 is the old panel: make it again from the new file.
 
-- **Read** fills ECM Case, Velocity Alert ID, Customer Name, Customer Address, Country and
-  Program (description and name), with the same readers as `ecm-export.js`.
-- **Full case** does Read, then saves the case's transaction file (Export Transactions on the
-  Statistics page, as in `ecm-export.js`) to Downloads as `<ECM ID>_<Velocity Alert ID>_<file name>`,
-  and copies the case with that file's name (a line under the ID shows it; **Leave out** drops it).
-  The tool's Ctrl+V then fills Sheet1, makes the case folder (`<Desktop>\<ECM>\Transaction Files`
-  and `\Pivot`), puts the file in Transaction Files (unzipped when it is a .zip), runs **Export Trx
-  File** (pick the export type as usual) and afterwards fills from the exported transactions: the
-  counterparties, if none are on Sheet1 yet, by the tool's counterparty sampling rule, each one's
-  most frequent address in T and its other addresses in X:Z, and the customer's other addresses
-  (X14:Z14). It ends with a summary of what it did. Needs Module2 from the beta-3.6-modules repo
-  (2026-11-27 or later). If the browser refuses to copy at the end of the run (it copies only
-  straight after a click), **Copy to tool** turns yellow: click it.
-- **Pick from Statistics** fills CP 1-5 from the Statistics report's counterparty summary by the
-  same sampling rule (the top counterparty of each Alert Information group by debit + credit
-  value, at most 5, topped up to 3, names that differ only in reference codes counted as one).
-- **Copy and it is taken in:** while the panel is open, anything copied (Ctrl+C) on the ECM page
-  goes into its field, picked from the column header or field label it was copied from:
-  Beneficiary / Originator / Counterparty columns become counterparties 1-5 (and their address
-  columns their addresses), phone and email fields go to Phone and Email, an address to Customer
-  Address or Other address 1-3. Amounts, dates, counts, IDs, alert and transaction-code columns,
-  first / last / middle names, party types and Party Name / Address 1-3 are left out. A column of
-  names fills the next free counterparties. Each copy shows where it went, with buttons to move it
-  to another field or undo it.
+**Two clicks:**
+
+1. **Read case** (or type the ECM ID and press **Enter**; on a case page it reads by itself) fills
+   ECM Case, Velocity Alert ID, Customer Name, Customer Address, Country and Program, and - when no
+   counterparties are in the panel yet - picks counterparties 1-5 from the Statistics report (see
+   Pick from Statistics). Check everything and change what you want: type, or copy from ECM.
+2. **Import to tool** takes the panel as it is then (it reads first only if Read case wasn't
+   pressed for this ID), saves the case's transaction file (Export Transactions on the Statistics
+   page, the page's own dates) to Downloads as `<ECM ID>_<Velocity Alert ID>_<file name>`, then the
+   case itself as `<ECM ID>_AMLTOOL.txt`. **The open tool takes it in by itself** within about 5
+   seconds - no Ctrl+V: it fills Sheet1, makes the case folder (`<Desktop>\<ECM>\Transaction Files`
+   and `\Pivot`), puts the file in Transaction Files (unzipped from a .zip), exports it as **EN
+   Network** (no picker, no "complete" message), then fills from the exported transactions: the
+   counterparties if Sheet1 has none (the panel's are used when it sent some), each counterparty's
+   most frequent address in T and its other addresses in X:Z, and the customer's other addresses
+   (X14:Z14). One summary box shows at the end - when the panel sent counterparties, it also lists
+   any the export's sampling rule would pick that Sheet1 doesn't have. If Sheet1 holds another
+   case, it asks first.
+   - The tool must be open (it watches Downloads while it is: Module2 `EcmWatchStart`, started
+     when the workbook opens and by Ctrl+V; a case file older than 30 minutes is left alone). Needs
+     Module2 and Module9 from the beta-3.6-modules repo (2026-11-28 or later).
+   - The first time, the browser may ask to let the site download multiple files: allow it.
+     Nothing after 15 seconds? **Copy to tool (Ctrl+V)** copies the same case for the tool's
+     Ctrl+V.
+   - When ECM does not hand the file over directly, Import clicks Export Transactions on the page
+     out of sight and leaves that page open 3 minutes, so a slow export still finishes; that file
+     keeps ECM's own name and the tool takes the newest download. The status line says which way
+     it went. **Save again** (beside the file's name) saves the file again, for when the browser
+     blocked the download; **Leave out** drops the file from the case.
+
+**Counterparties:**
+
+- **Pick from Statistics** (Read case does it on an empty panel) fills CP 1-5 from the Statistics
+  report's counterparty summary by the tool's sampling rule: the top counterparty of each Alert
+  Information group by debit + credit value, at most 5, topped up to 3.
+- **Spellings of one name are one counterparty** - `AMAZON.COM*MK1234`, `AMZN Mktp US*RT4X9`,
+  `AMAZ`, `AMAZO`, `AMZON`, `Amazon.CZNNFWBGO`, `AMAZON MKTPL` - for every name, not just Amazon:
+  their amounts are added, the name used is the spelling with the most, and the list says what
+  else it was written as ("also as ..."). Two names are spellings of one when they start with the
+  same letter and the shorter (4 or more letters) begins the longer, or, vowels left out, one
+  begins the other (AMZN = AMAZON). JOHN SMITH and JOAN SMITH, WALMART and WALGREENS stay apart. The
+  tool's own picking after the export uses the same rule.
+- **Reference codes after a name** (`AMAZON MKTPL*2K4L39RT2`, `Amazon.CZNNFWBGO`, `THE HOME DEPOT
+  #0816`): the name comes in without the code - after the first word, a word with a digit, and a
+  letters-only code straight after a `*`, `#` or `.` (6 or more capitals that read like no word: 5
+  consonants in a row or hardly any vowels) - and a box under the panel shows it, to change it or
+  press **Keep code**. `Amazon.com` and `PAYPAL *JOHNSMITH` stay as they are. A code still on a
+  counterparty name (one typed in, too) is taken off when the case is sent, unless Keep code was
+  pressed for it.
+
+**Copying from ECM:**
+
+- While the panel is open, anything copied (Ctrl+C) on the ECM page goes into its field, picked
+  from the column header or field label it was copied from: Beneficiary / Originator /
+  Counterparty columns become counterparties (and their address columns their addresses), phone
+  and email fields go to Phone and Email, an address to Customer Address or Other address 1-3.
+  Amounts, dates, counts, IDs, alert and transaction-code columns, first / last / middle names,
+  party types and Party Name / Address 1-3 are left out. A spelling of a counterparty already in
+  the panel is not added again. Each copy shows where it went, with buttons to move it to another
+  field or undo it.
 - **Rows of transactions** (the Statistics page's View Velocity Alerted Transaction Details, or any
   table with Beneficiary and Originator columns): in each row one side is the customer - the side
   with the customer's name, else by Dr Cr (DR: the Originator, CR: the Beneficiary). The other side
-  is the counterparty: its name and address (with its country) go to a counterparty; a name already
-  there is not added again, and another address of it goes to that counterparty's **other**
-  addresses (Sheet1 X:Z on its row). The customer's side gives the customer's other addresses when
-  they differ from Customer Address. Addresses that are only a country, or the same as one already
-  there (case, punctuation, the country at the end, a missing zip ignored), are left out. Up to 500
-  rows can be copied at once. When counterparties are already chosen (Pick from Statistics, or
-  typed), a copy of several rows only gives those counterparties their addresses - other names are
-  listed, not added (copy a row alone to add its counterparty).
-- **Statistics** opens the case's Statistics page over the current one, to copy counterparties
-  from without leaving the page.
+  is the counterparty: its name and address (with its country) go to a counterparty, and another
+  address of it goes to that counterparty's **other** addresses (Sheet1 X:Z on its row). The
+  customer's side gives the customer's other addresses when they differ from Customer Address.
+  Addresses that are only a country, or the same as one already there (case, punctuation, the
+  country at the end, a missing zip ignored), are left out. Up to 500 rows at once; when
+  counterparties are already chosen, a copy of several rows only gives them their addresses -
+  other names are listed, not added (copy a row alone to add its counterparty).
+- **Statistics** opens the case's Statistics page over the current one, to copy from.
 - **Cleaning:** every value loses stray and non-breaking spaces, invisible characters and stray
   commas, semicolons or bullets at its ends; curly quotes become straight; emails lose `mailto:`
   and spaces and become lower case; phones keep only digits and `+ - ( ) . x`. Capitalising is
   left to Sheet1.
-- **Copy to tool** copies the case on one line. In Excel, click any cell in the tool (not inside
-  a cell's text) and press **Ctrl+V**: the tool's Ctrl+V (Module2 `OsddPaste`) fills Sheet1 -
-  J9, J10, J13, J14, the country's ISO Code 2 in L27 (Sheet1 fills the country, ISO Code 3 and
-  the risk), Program Name in J7 (matched to Program_Library), Phone AA14, Email AB14, other
-  addresses X14:Z14, and counterparties 1-5 in J18:J22 with addresses in T18:T22. If Sheet1
-  holds another case it asks first, then clears what Reset clears. A blank field is left alone.
-- **Copy** beside a field copies just that field, which works with no change to the tool.
+- **Copy to tool (Ctrl+V)** copies the case on one line for the tool's Ctrl+V (click any cell in
+  the tool, not inside a cell's text): J9, J10, J13, J14, the country's ISO Code 2 in L27, Program
+  Name in J7 (matched to Program_Library), Phone AA14, Email AB14, other addresses X14:Z14, and
+  counterparties 1-5 in J18:J22 with addresses in T18:T22 and other addresses in X:Z. After
+  Import to tool it carries the transaction file too, so Ctrl+V does the whole import.
+- **Copy** beside a field copies just that field.
 - The case is kept for the tab (`sessionStorage`) until the tab closes; **Clear** starts it over.
 
-Browsers can't write into Excel themselves; the clipboard is the bridge, so Chrome and Excel
-must share one (the same VDI session, or both on the laptop).
+The browser and Excel must be on the same machine (the same VDI session, or both on the laptop):
+the tool reads the case and the file from that machine's Downloads folder.
 
 ## 5. ecm-page-map.js - where everything is on a case's pages
 
